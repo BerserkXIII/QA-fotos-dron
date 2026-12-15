@@ -1,9 +1,9 @@
 
 
+import sys
 import pathlib
 from PIL import Image, ExifTags
 
-pics_dir = pathlib.Path.home() / "Desktop" / "gps" 
 
 
 def leer_metadatos(ruta):
@@ -51,9 +51,12 @@ def gps_valido(lat, lon):
     return lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat != 0 or lon != 0)
 
 
-def listar_pics():
+def listar_pics(carpeta):
     """Lista los JPG de la carpeta con sus metadatos."""
-    pics = [p for p in pics_dir.iterdir() if p.suffix.lower() == ".jpg"]
+    pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
+    if not pics:
+        print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
+        sys.exit(1)
     for pic in pics:
         datos = leer_metadatos(pic)
         ancho, alto = datos["resolucion"]
@@ -68,5 +71,13 @@ def listar_pics():
 
 
 
-
-listar_pics()
+if __name__ == "__main__":
+    carpeta = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    if len(sys.argv) != 2:
+        print("Error: python revisor_fotos.py necesita <carpeta> como argumento.")
+        sys.exit(1)
+    elif not carpeta.is_dir():
+        print("Error: La ruta especificada no es una carpeta válida.")
+        sys.exit(1)
+    else:
+        listar_pics(carpeta)
