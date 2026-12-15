@@ -2,8 +2,22 @@
 
 import sys
 import pathlib
+import cv2
+import statistics
 from PIL import Image, ExifTags
 
+
+UMBRAL_NITIDEZ = 0.75  # fracción de la mediana
+NITIDEZ_MINIMA = 600   # solo avisa; provisional, calibrado con fotos de sol
+
+
+def nitidez(ruta):
+    """Devuelve un número de nitidez: cuanto más alto, más nítida es la foto."""
+    imagen = cv2.imread(str(ruta), cv2.IMREAD_GRAYSCALE)
+    if imagen is None:
+        return None
+    reducida = cv2.resize(imagen, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+    return cv2.Laplacian(reducida, cv2.CV_64F).var()
 
 
 def leer_metadatos(ruta):
@@ -24,12 +38,14 @@ def leer_metadatos(ruta):
     if gps.get("GPSLongitude") and gps.get("GPSLongitudeRef"):
         lon = a_decimal(gps["GPSLongitude"], gps["GPSLongitudeRef"])
 
+    valor = nitidez(ruta)
     return {
         "resolucion": resolucion,
         "modelo": base.get("Model"),
         "fecha": toma.get("DateTimeOriginal"),
         "lat": lat,
         "lon": lon,
+        "nitidez": round(valor, 1) if valor is not None else None
     }
 
 
@@ -45,6 +61,17 @@ def a_decimal(valores, ref):
         decimal *= -1
     return decimal
 
+def a_grados(valor, letras):
+    """Convierte una coordenada decimal a texto en grados, minutos y segundos."""
+    if valor is None:
+        return "sin GPS"
+    letra = letras[0] if valor >= 0 else letras[1]
+    valor = abs(valor)
+    grados = int(valor)
+    resto = (valor - grados) * 60
+    minutos = int(resto)
+    segundos = (resto - minutos) * 60
+    return f"{grados}° {minutos}' {segundos:.2f}\" {letra}"
 
 def gps_valido(lat, lon):
     """Devuelve True si las coordenadas son válidas."""
@@ -57,16 +84,30 @@ def listar_pics(carpeta):
     if not pics:
         print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
         sys.exit(1)
+    valores = []
     for pic in pics:
         datos = leer_metadatos(pic)
+        if datos["nitidez"] is not None:
+            valores.append((datos["nitidez"], pic.name))
         ancho, alto = datos["resolucion"]
         print(f"{pic.name} | {ancho}x{alto} | "
             f"Modelo: {si_no(datos['modelo'])} | "
             f"Fecha: {si_no(datos['fecha'])} | "
-            f"Lat: {datos['lat']} | Lon: {datos['lon']} | "
-            f"GPS válido: {si_no(gps_valido(datos['lat'], datos['lon']))}")
-    print(f"Total: {len(pics)} fotos")
-
+            f"Lat: {a_grados(datos['lat'], ('N', 'S'))} | "
+            f"Lon: {a_grados(datos['lon'], ('E', 'W'))} | "
+            f"GPS válido: {si_no(gps_valido(datos['lat'], datos['lon']))} |"
+            f"Nitidez: {datos['nitidez']}")            
+    if valores:
+        mediana = statistics.median([v for v, _ in valores])
+        limite = mediana * UMBRAL_NITIDEZ
+        sospechosas = [(v, n) for v, n in sorted(valores) if v < limite]
+        print(f"\nMediana de nitidez: {mediana:.1f} | Límite ({UMBRAL_NITIDEZ:.0%}): {limite:.1f}")
+        if mediana < NITIDEZ_MINIMA:
+            print(f"AVISO: la mediana está por debajo del mínimo orientativo ({NITIDEZ_MINIMA}). "
+                  "Revisa a mano unas fotos al 100 % de zoom.")
+        print(f"Fotos sospechosas de desenfoque: {len(sospechosas)} de {len(valores)}")
+        for valor, nombre in sospechosas:
+            print(f"  {nombre} | {valor} | {valor / mediana:.0%} de la mediana")
   
 
 
