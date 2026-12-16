@@ -8,7 +8,11 @@ from PIL import Image, ExifTags
 
 
 UMBRAL_NITIDEZ = 0.75  # fracción de la mediana
-NITIDEZ_MINIMA = 600   # solo avisa; provisional, calibrado con fotos de sol
+NITIDEZ_MINIMA =    600   # solo avisa; provisional, calibrado con fotos de sol
+NIVEL_QUEMADO = 250   # píxeles con brillo igual o superior cuentan como quemados
+NIVEL_OSCURO = 5      # píxeles con brillo igual o inferior cuentan como oscuros
+LIMITE_QUEMADO = 1.0   # % máximo de píxeles quemados
+LIMITE_OSCURO = 5.0    # % máximo de píxeles oscuros
 
 
 def nitidez(ruta):
@@ -18,6 +22,16 @@ def nitidez(ruta):
         return None
     reducida = cv2.resize(imagen, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
     return cv2.Laplacian(reducida, cv2.CV_64F).var()
+
+
+def exposicion(ruta):
+    """Devuelve el % de píxeles quemados y el % de píxeles oscuros de una foto."""
+    imagen = cv2.imread(str(ruta), cv2.IMREAD_GRAYSCALE)
+    if imagen is None:
+        return None, None
+    quemado = (imagen >= NIVEL_QUEMADO).mean() * 100
+    oscuro = (imagen <= NIVEL_OSCURO).mean() * 100
+    return quemado, oscuro
 
 
 def leer_metadatos(ruta):
@@ -30,7 +44,7 @@ def leer_metadatos(ruta):
         base = {ExifTags.TAGS.get(k, k): v for k, v in exif.items()}
         toma = {ExifTags.TAGS.get(k, k): v for k, v in exif.get_ifd(0x8769).items()}
         gps = {ExifTags.GPSTAGS.get(k, k): v for k, v in exif.get_ifd(0x8825).items()}
-
+    quemado, oscuro = exposicion(ruta)
     lat = None
     lon = None
     if gps.get("GPSLatitude") and gps.get("GPSLatitudeRef"):
@@ -45,7 +59,9 @@ def leer_metadatos(ruta):
         "fecha": toma.get("DateTimeOriginal"),
         "lat": lat,
         "lon": lon,
-        "nitidez": round(valor, 1) if valor is not None else None
+        "nitidez": round(valor, 1) if valor is not None else None,
+        "quemado": round(quemado, 2) if quemado is not None else None,
+        "oscuro": round(oscuro, 2) if oscuro is not None else None,
     }
 
 
@@ -85,8 +101,16 @@ def listar_pics(carpeta):
         print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
         sys.exit(1)
     valores = []
+    quemadas = []
+    oscuras = []
     for pic in pics:
         datos = leer_metadatos(pic)
+        if datos["quemado"] is not None:
+            if datos["quemado"] > LIMITE_QUEMADO:
+                quemadas.append((datos["quemado"], pic.name))
+        if datos["oscuro"] is not None:
+            if datos["oscuro"] > LIMITE_OSCURO:
+                oscuras.append((datos["oscuro"], pic.name))
         if datos["nitidez"] is not None:
             valores.append((datos["nitidez"], pic.name))
         ancho, alto = datos["resolucion"]
@@ -96,7 +120,9 @@ def listar_pics(carpeta):
             f"Lat: {a_grados(datos['lat'], ('N', 'S'))} | "
             f"Lon: {a_grados(datos['lon'], ('E', 'W'))} | "
             f"GPS válido: {si_no(gps_valido(datos['lat'], datos['lon']))} |"
-            f"Nitidez: {datos['nitidez']}")            
+            f"Nitidez: {datos['nitidez']} | "
+            f"Quemado: {datos['quemado']}% | "
+            f"Oscuro: {datos['oscuro']}%")            
     if valores:
         mediana = statistics.median([v for v, _ in valores])
         limite = mediana * UMBRAL_NITIDEZ
@@ -108,6 +134,12 @@ def listar_pics(carpeta):
         print(f"Fotos sospechosas de desenfoque: {len(sospechosas)} de {len(valores)}")
         for valor, nombre in sospechosas:
             print(f"  {nombre} | {valor} | {valor / mediana:.0%} de la mediana")
+    print(f"\nFotos con zonas quemadas (más del {LIMITE_QUEMADO}%): {len(quemadas)} de {len(pics)}")
+    for valor, nombre in sorted(quemadas, reverse=True):
+        print(f"  {nombre} | Quemado: {valor}%")
+    print(f"Fotos con zonas oscuras (más del {LIMITE_OSCURO}%): {len(oscuras)} de {len(pics)}")
+    for valor, nombre in sorted(oscuras, reverse=True):
+        print(f"  {nombre} | Oscuro: {valor}%")
   
 
 
