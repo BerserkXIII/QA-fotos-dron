@@ -116,6 +116,8 @@ def listar_pics(carpeta):
     isos = []
     tiempos = []
     aperturas = []
+    resoluciones = []
+    modelos = []
     for pic in pics:
         datos = leer_metadatos(pic)
         if datos["quemado"] is not None:
@@ -138,7 +140,9 @@ def listar_pics(carpeta):
             f"Oscuro: {datos['oscuro']}% | ")
         isos.append(str(datos["iso"]))
         tiempos.append(formato_tiempo(datos["tiempo"]))
-        aperturas.append(str(datos["apertura"]))                    
+        aperturas.append(str(datos["apertura"]))
+        resoluciones.append(datos["resolucion"])
+        modelos.append(datos["modelo"])                    
     if valores:
         mediana = statistics.median([v for v, _ in valores])
         limite = mediana * UMBRAL_NITIDEZ
@@ -156,6 +160,13 @@ def listar_pics(carpeta):
     print(f"Fotos con zonas oscuras (más del {LIMITE_OSCURO}%): {len(oscuras)} de {len(pics)}")
     for valor, nombre in sorted(oscuras, reverse=True):
         print(f"  {nombre} | Oscuro: {valor}%")
+    tamanos = sorted({f"{ancho}x{alto}" for ancho, alto in resoluciones})
+    camaras = sorted({str(m) for m in modelos})
+    if len(tamanos) > 1:
+        print(f"\nAVISO: las fotos tienen tamaños distintos ({', '.join(tamanos)}). "
+              "En el protocolo todas deben ser iguales: revisa la configuración del dron.")
+    if len(camaras) > 1:
+        print(f"\nAVISO: las fotos vienen de cámaras distintas ({', '.join(camaras)}).")
     cambian = [nombre for nombre, lista in (("ISO", isos), ("velocidad", tiempos), ("apertura", aperturas)) if len(set(lista)) > 1]
     if cambian:
         print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(cambian)}); "
