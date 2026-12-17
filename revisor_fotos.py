@@ -62,11 +62,21 @@ def leer_metadatos(ruta):
         "nitidez": round(valor, 1) if valor is not None else None,
         "quemado": round(quemado, 2) if quemado is not None else None,
         "oscuro": round(oscuro, 2) if oscuro is not None else None,
+        "iso": toma.get("ISOSpeedRatings"),
+        "tiempo": toma.get("ExposureTime"),
+        "apertura": toma.get("FNumber"),
     }
 
 
 def si_no(valor):
     return "sí" if valor else "no"
+
+
+def formato_tiempo(t):
+    """Muestra el tiempo de exposición como fracción: 1/3000."""
+    if t is None or float(t) == 0:
+        return "?"
+    return f"1/{round(1 / float(t))}"
 
 
 def a_decimal(valores, ref):
@@ -103,6 +113,9 @@ def listar_pics(carpeta):
     valores = []
     quemadas = []
     oscuras = []
+    isos = []
+    tiempos = []
+    aperturas = []
     for pic in pics:
         datos = leer_metadatos(pic)
         if datos["quemado"] is not None:
@@ -122,7 +135,10 @@ def listar_pics(carpeta):
             f"GPS válido: {si_no(gps_valido(datos['lat'], datos['lon']))} |"
             f"Nitidez: {datos['nitidez']} | "
             f"Quemado: {datos['quemado']}% | "
-            f"Oscuro: {datos['oscuro']}%")            
+            f"Oscuro: {datos['oscuro']}% | ")
+        isos.append(str(datos["iso"]))
+        tiempos.append(formato_tiempo(datos["tiempo"]))
+        aperturas.append(str(datos["apertura"]))                    
     if valores:
         mediana = statistics.median([v for v, _ in valores])
         limite = mediana * UMBRAL_NITIDEZ
@@ -140,6 +156,11 @@ def listar_pics(carpeta):
     print(f"Fotos con zonas oscuras (más del {LIMITE_OSCURO}%): {len(oscuras)} de {len(pics)}")
     for valor, nombre in sorted(oscuras, reverse=True):
         print(f"  {nombre} | Oscuro: {valor}%")
+    cambian = [nombre for nombre, lista in (("ISO", isos), ("velocidad", tiempos), ("apertura", aperturas)) if len(set(lista)) > 1]
+    if cambian:
+        print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(cambian)}); "
+              "probablemente está en automático. Fíjala en manual: ISO lo más bajo posible "
+              "y una velocidad que no cambies durante el vuelo.")
   
 
 
