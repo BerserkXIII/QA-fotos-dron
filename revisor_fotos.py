@@ -140,14 +140,21 @@ def analizar_nitidez(todos):
     return {"mediana": mediana, "limite": limite, "sospechosas": sospechosas, "total": len(valores)}
 
 
+def analizar_exposicion(todos):
+    """Devuelve las fotos con demasiados píxeles quemados y con demasiados oscuros."""
+    quemadas = [(d["quemado"], d["nombre"]) for d in todos
+                if d["quemado"] is not None and d["quemado"] > LIMITE_QUEMADO]
+    oscuras = [(d["oscuro"], d["nombre"]) for d in todos
+               if d["oscuro"] is not None and d["oscuro"] > LIMITE_OSCURO]
+    return {"quemadas": quemadas, "oscuras": oscuras}
+
+
 def listar_pics(carpeta):
     """Lista los JPG de la carpeta con sus metadatos."""
     pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
     if not pics:
         print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
         sys.exit(1)
-    quemadas = []
-    oscuras = []
     posiciones = []
     fechas = []
     todos = []
@@ -156,12 +163,6 @@ def listar_pics(carpeta):
         todos.append(datos)
         if datos["fecha"]:
             fechas.append((pic.name, datetime.strptime(datos["fecha"], "%Y:%m:%d %H:%M:%S")))
-        if datos["quemado"] is not None:
-            if datos["quemado"] > LIMITE_QUEMADO:
-                quemadas.append((datos["quemado"], pic.name))
-        if datos["oscuro"] is not None:
-            if datos["oscuro"] > LIMITE_OSCURO:
-                oscuras.append((datos["oscuro"], pic.name))
         ancho, alto = datos["resolucion"]
         print(f"{pic.name} | {ancho}x{alto} | "
             f"Modelo: {si_no(datos['modelo'])} | "
@@ -186,6 +187,9 @@ def listar_pics(carpeta):
         print(f"Fotos sospechosas de desenfoque: {len(sospechosas)} de {nit['total']}")
         for valor, nombre in sospechosas:
             print(f"  {nombre} | {valor} | {valor / mediana:.0%} de la mediana")
+    expo = analizar_exposicion(todos)
+    quemadas = expo["quemadas"]
+    oscuras = expo["oscuras"]
     print(f"\nFotos con zonas quemadas (más del {LIMITE_QUEMADO}%): {len(quemadas)} de {len(pics)}")
     for valor, nombre in sorted(quemadas, reverse=True):
         print(f"  {nombre} | Quemado: {valor}%")
