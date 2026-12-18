@@ -67,6 +67,10 @@ def resumen(resultados):
         print(f"\n=== Pasada a {pasada} m ===")
         print(f"Medidas fiables: {len(medidas)} (mínimo {MEDIDAS_MIN}): {'OK' if suficientes else 'INSUFICIENTES'}")
         print(f"Pasan: {len(aciertos)} de {len(medidas)} = {porcentaje:.0f} % (mínimo {PORCENTAJE_MIN:.0f} %): {'OK' if porcentaje_ok else 'NO'}")
+        if medidas:
+            sesgo = statistics.mean([r["error"] for r in medidas])
+            peor_error, peor_id, peor_tipo = max([(abs(r["error"]), r["id"], r["tipo"]) for r in medidas])
+            print(f"Error medio con signo: {sesgo:+.2f} mm | Error máximo: {peor_error:.2f} mm (medida {peor_id}, {peor_tipo})")
         print(f"Barra de comprobación: {'OK' if barra_ok else 'NO (o falta)'}")
         if repetir:
             print(f"A repetir ({len(repetir)}):")
