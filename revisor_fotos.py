@@ -4,6 +4,8 @@ import sys
 import pathlib
 import cv2
 import statistics
+import math
+from datetime import datetime
 from PIL import Image, ExifTags
 
 
@@ -13,6 +15,8 @@ NIVEL_QUEMADO = 250   # píxeles con brillo igual o superior cuentan como quemad
 NIVEL_OSCURO = 5      # píxeles con brillo igual o inferior cuentan como oscuros
 LIMITE_QUEMADO = 1.0   # % máximo de píxeles quemados
 LIMITE_OSCURO = 5.0    # % máximo de píxeles oscuros
+LIMITE_SALTO_GPS_M = 5   # metros máximos entre dos fotos consecutivas
+LIMITE_PAUSA_S = 60   # segundos máximos entre dos fotos consecutivas
 
 
 def nitidez(ruta):
@@ -87,6 +91,7 @@ def a_decimal(valores, ref):
         decimal *= -1
     return decimal
 
+
 def a_grados(valor, letras):
     """Convierte una coordenada decimal a texto en grados, minutos y segundos."""
     if valor is None:
@@ -99,9 +104,18 @@ def a_grados(valor, letras):
     segundos = (resto - minutos) * 60
     return f"{grados}° {minutos}' {segundos:.2f}\" {letra}"
 
+
 def gps_valido(lat, lon):
     """Devuelve True si las coordenadas son válidas."""
     return lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat != 0 or lon != 0)
+
+
+def distancia_m(lat1, lon1, lat2, lon2):
+    """Distancia aproximada en metros entre dos puntos cercanos."""
+    metros_por_grado = 111_000
+    dy = (lat2 - lat1) * metros_por_grado
+    dx = (lon2 - lon1) * metros_por_grado * math.cos(math.radians((lat1 + lat2) / 2))
+    return math.hypot(dx, dy)
 
 
 def listar_pics(carpeta):
@@ -118,8 +132,12 @@ def listar_pics(carpeta):
     aperturas = []
     resoluciones = []
     modelos = []
+    posiciones = []
+    fechas = []
     for pic in pics:
         datos = leer_metadatos(pic)
+        if datos["fecha"]:
+            fechas.append((pic.name, datetime.strptime(datos["fecha"], "%Y:%m:%d %H:%M:%S")))
         if datos["quemado"] is not None:
             if datos["quemado"] > LIMITE_QUEMADO:
                 quemadas.append((datos["quemado"], pic.name))
@@ -142,7 +160,9 @@ def listar_pics(carpeta):
         tiempos.append(formato_tiempo(datos["tiempo"]))
         aperturas.append(str(datos["apertura"]))
         resoluciones.append(datos["resolucion"])
-        modelos.append(datos["modelo"])                    
+        modelos.append(datos["modelo"])   
+        if gps_valido(datos["lat"], datos["lon"]):
+            posiciones.append((pic.name, datos["lat"], datos["lon"]))                 
     if valores:
         mediana = statistics.median([v for v, _ in valores])
         limite = mediana * UMBRAL_NITIDEZ
@@ -172,8 +192,28 @@ def listar_pics(carpeta):
         print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(cambian)}); "
               "probablemente está en automático. Fíjala en manual: ISO lo más bajo posible "
               "y una velocidad que no cambies durante el vuelo.")
+    saltos = []
+    for (nombre1, lat1, lon1), (nombre2, lat2, lon2) in zip(posiciones, posiciones[1:]):
+        metros = distancia_m(lat1, lon1, lat2, lon2)
+        if metros > LIMITE_SALTO_GPS_M:
+            saltos.append((metros, nombre1, nombre2))
+    if saltos:
+        print(f"\nAVISO: salto de GPS de más de {LIMITE_SALTO_GPS_M} m entre fotos consecutivas ({len(saltos)}):")
+        for metros, antes, despues in sorted(saltos, reverse=True):
+            print(f"  {antes} -> {despues} | {metros:.1f} m")
+    dias = sorted({momento.strftime("%d-%m-%Y") for _, momento in fechas})
+    if len(dias) > 1:
+        print(f"\nAVISO: las fotos son de días distintos ({', '.join(dias)}).")
+    pausas = []
+    for (nombre1, hora1), (nombre2, hora2) in zip(fechas, fechas[1:]):
+        segundos = (hora2 - hora1).total_seconds()
+        if segundos > LIMITE_PAUSA_S:
+            pausas.append((segundos, nombre1, nombre2))
+    if pausas:
+        print(f"\nAVISO: pausa de más de {LIMITE_PAUSA_S} s entre fotos consecutivas ({len(pausas)}):")
+        for segundos, antes, despues in sorted(pausas, reverse=True):
+            print(f"  {antes} -> {despues} | {segundos:.0f} s")
   
-
 
 
 if __name__ == "__main__":
