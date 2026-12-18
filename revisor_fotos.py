@@ -149,20 +149,39 @@ def analizar_exposicion(todos):
     return {"quemadas": quemadas, "oscuras": oscuras}
 
 
+def analizar_gps(todos):
+    """Devuelve los saltos de GPS mayores que el límite entre fotos consecutivas."""
+    posiciones = [(d["nombre"], d["lat"], d["lon"]) for d in todos if gps_valido(d["lat"], d["lon"])]
+    saltos = []
+    for (nombre1, lat1, lon1), (nombre2, lat2, lon2) in zip(posiciones, posiciones[1:]):
+        metros = distancia_m(lat1, lon1, lat2, lon2)
+        if metros > LIMITE_SALTO_GPS_M:
+            saltos.append((metros, nombre1, nombre2))
+    return saltos
+
+
+def analizar_fechas(todos):
+    """Devuelve los días distintos y las pausas largas entre fotos consecutivas."""
+    fechas = [(d["nombre"], datetime.strptime(d["fecha"], "%Y:%m:%d %H:%M:%S")) for d in todos if d["fecha"]]
+    dias = sorted({momento.strftime("%d-%m-%Y") for _, momento in fechas})
+    pausas = []
+    for (nombre1, hora1), (nombre2, hora2) in zip(fechas, fechas[1:]):
+        segundos = (hora2 - hora1).total_seconds()
+        if segundos > LIMITE_PAUSA_S:
+            pausas.append((segundos, nombre1, nombre2))
+    return {"dias": dias, "pausas": pausas}
+
+
 def listar_pics(carpeta):
     """Lista los JPG de la carpeta con sus metadatos."""
     pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
     if not pics:
         print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
         sys.exit(1)
-    posiciones = []
-    fechas = []
     todos = []
     for pic in pics:
         datos = leer_metadatos(pic)
         todos.append(datos)
-        if datos["fecha"]:
-            fechas.append((pic.name, datetime.strptime(datos["fecha"], "%Y:%m:%d %H:%M:%S")))
         ancho, alto = datos["resolucion"]
         print(f"{pic.name} | {ancho}x{alto} | "
             f"Modelo: {si_no(datos['modelo'])} | "
@@ -172,9 +191,7 @@ def listar_pics(carpeta):
             f"GPS válido: {si_no(gps_valido(datos['lat'], datos['lon']))} |"
             f"Nitidez: {datos['nitidez']} | "
             f"Quemado: {datos['quemado']}% | "
-            f"Oscuro: {datos['oscuro']}% | ") 
-        if gps_valido(datos["lat"], datos["lon"]):
-            posiciones.append((pic.name, datos["lat"], datos["lon"]))                 
+            f"Oscuro: {datos['oscuro']}% | ")                
     nit = analizar_nitidez(todos)
     if nit:
         mediana = nit["mediana"]
@@ -209,23 +226,16 @@ def listar_pics(carpeta):
         print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(cambian)}); "
               "probablemente está en automático. Fíjala en manual: ISO lo más bajo posible "
               "y una velocidad que no cambies durante el vuelo.")
-    saltos = []
-    for (nombre1, lat1, lon1), (nombre2, lat2, lon2) in zip(posiciones, posiciones[1:]):
-        metros = distancia_m(lat1, lon1, lat2, lon2)
-        if metros > LIMITE_SALTO_GPS_M:
-            saltos.append((metros, nombre1, nombre2))
+    saltos = analizar_gps(todos)
     if saltos:
         print(f"\nAVISO: salto de GPS de más de {LIMITE_SALTO_GPS_M} m entre fotos consecutivas ({len(saltos)}):")
         for metros, antes, despues in sorted(saltos, reverse=True):
             print(f"  {antes} -> {despues} | {metros:.1f} m")
-    dias = sorted({momento.strftime("%d-%m-%Y") for _, momento in fechas})
+    info_fechas = analizar_fechas(todos)
+    dias = info_fechas["dias"]
+    pausas = info_fechas["pausas"]
     if len(dias) > 1:
         print(f"\nAVISO: las fotos son de días distintos ({', '.join(dias)}).")
-    pausas = []
-    for (nombre1, hora1), (nombre2, hora2) in zip(fechas, fechas[1:]):
-        segundos = (hora2 - hora1).total_seconds()
-        if segundos > LIMITE_PAUSA_S:
-            pausas.append((segundos, nombre1, nombre2))
     if pausas:
         print(f"\nAVISO: pausa de más de {LIMITE_PAUSA_S} s entre fotos consecutivas ({len(pausas)}):")
         for segundos, antes, despues in sorted(pausas, reverse=True):
