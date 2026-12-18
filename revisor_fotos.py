@@ -129,13 +129,23 @@ def diferencias_set(todos):
     return {"tamanos": tamanos, "camaras": camaras, "exposicion": cambian}
 
 
+def analizar_nitidez(todos):
+    """Devuelve la mediana, el límite y las fotos sospechosas de desenfoque."""
+    valores = [(d["nitidez"], d["nombre"]) for d in todos if d["nitidez"] is not None]
+    if not valores:
+        return None
+    mediana = statistics.median([v for v, _ in valores])
+    limite = mediana * UMBRAL_NITIDEZ
+    sospechosas = [(v, n) for v, n in sorted(valores) if v < limite]
+    return {"mediana": mediana, "limite": limite, "sospechosas": sospechosas, "total": len(valores)}
+
+
 def listar_pics(carpeta):
     """Lista los JPG de la carpeta con sus metadatos."""
     pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
     if not pics:
         print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
         sys.exit(1)
-    valores = []
     quemadas = []
     oscuras = []
     posiciones = []
@@ -152,8 +162,6 @@ def listar_pics(carpeta):
         if datos["oscuro"] is not None:
             if datos["oscuro"] > LIMITE_OSCURO:
                 oscuras.append((datos["oscuro"], pic.name))
-        if datos["nitidez"] is not None:
-            valores.append((datos["nitidez"], pic.name))
         ancho, alto = datos["resolucion"]
         print(f"{pic.name} | {ancho}x{alto} | "
             f"Modelo: {si_no(datos['modelo'])} | "
@@ -166,15 +174,16 @@ def listar_pics(carpeta):
             f"Oscuro: {datos['oscuro']}% | ") 
         if gps_valido(datos["lat"], datos["lon"]):
             posiciones.append((pic.name, datos["lat"], datos["lon"]))                 
-    if valores:
-        mediana = statistics.median([v for v, _ in valores])
-        limite = mediana * UMBRAL_NITIDEZ
-        sospechosas = [(v, n) for v, n in sorted(valores) if v < limite]
+    nit = analizar_nitidez(todos)
+    if nit:
+        mediana = nit["mediana"]
+        limite = nit["limite"]
+        sospechosas = nit["sospechosas"]
         print(f"\nMediana de nitidez: {mediana:.1f} | Límite ({UMBRAL_NITIDEZ:.0%}): {limite:.1f}")
         if mediana < NITIDEZ_MINIMA:
             print(f"AVISO: la mediana está por debajo del mínimo orientativo ({NITIDEZ_MINIMA}). "
                   "Revisa a mano unas fotos al 100 % de zoom.")
-        print(f"Fotos sospechosas de desenfoque: {len(sospechosas)} de {len(valores)}")
+        print(f"Fotos sospechosas de desenfoque: {len(sospechosas)} de {nit['total']}")
         for valor, nombre in sospechosas:
             print(f"  {nombre} | {valor} | {valor / mediana:.0%} de la mediana")
     print(f"\nFotos con zonas quemadas (más del {LIMITE_QUEMADO}%): {len(quemadas)} de {len(pics)}")
