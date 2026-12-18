@@ -19,20 +19,14 @@ LIMITE_SALTO_GPS_M = 5   # metros máximos entre dos fotos consecutivas
 LIMITE_PAUSA_S = 60   # segundos máximos entre dos fotos consecutivas
 
 
-def nitidez(ruta):
-    """Devuelve un número de nitidez: cuanto más alto, más nítida es la foto."""
-    imagen = cv2.imread(str(ruta), cv2.IMREAD_GRAYSCALE)
-    if imagen is None:
-        return None
+def nitidez(imagen):
+    """Nitidez de una imagen en gris: cuanto más alto, más nítida."""
     reducida = cv2.resize(imagen, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
     return cv2.Laplacian(reducida, cv2.CV_64F).var()
 
 
-def exposicion(ruta):
-    """Devuelve el % de píxeles quemados y el % de píxeles oscuros de una foto."""
-    imagen = cv2.imread(str(ruta), cv2.IMREAD_GRAYSCALE)
-    if imagen is None:
-        return None, None
+def exposicion(imagen):
+    """Devuelve el % de píxeles quemados y el % de píxeles oscuros."""
     quemado = (imagen >= NIVEL_QUEMADO).mean() * 100
     oscuro = (imagen <= NIVEL_OSCURO).mean() * 100
     return quemado, oscuro
@@ -48,15 +42,19 @@ def leer_metadatos(ruta):
         base = {ExifTags.TAGS.get(k, k): v for k, v in exif.items()}
         toma = {ExifTags.TAGS.get(k, k): v for k, v in exif.get_ifd(0x8769).items()}
         gps = {ExifTags.GPSTAGS.get(k, k): v for k, v in exif.get_ifd(0x8825).items()}
-    quemado, oscuro = exposicion(ruta)
     lat = None
     lon = None
     if gps.get("GPSLatitude") and gps.get("GPSLatitudeRef"):
         lat = a_decimal(gps["GPSLatitude"], gps["GPSLatitudeRef"])
     if gps.get("GPSLongitude") and gps.get("GPSLongitudeRef"):
         lon = a_decimal(gps["GPSLongitude"], gps["GPSLongitudeRef"])
-
-    valor = nitidez(ruta)
+    imagen = cv2.imread(str(ruta), cv2.IMREAD_GRAYSCALE)
+    if imagen is None:
+        valor = None
+        quemado, oscuro = None, None
+    else:
+        valor = nitidez(imagen)
+        quemado, oscuro = exposicion(imagen)
     return {
         "resolucion": resolucion,
         "modelo": base.get("Model"),
@@ -69,6 +67,7 @@ def leer_metadatos(ruta):
         "iso": toma.get("ISOSpeedRatings"),
         "tiempo": toma.get("ExposureTime"),
         "apertura": toma.get("FNumber"),
+        "nombre": ruta.name,
     }
 
 
