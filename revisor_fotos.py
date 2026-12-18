@@ -172,6 +172,20 @@ def analizar_fechas(todos):
     return {"dias": dias, "pausas": pausas}
 
 
+def linea_foto(d):
+    """Devuelve el texto de la línea del listado para una foto."""
+    ancho, alto = d["resolucion"]
+    return (f"{d['nombre']} | {ancho}x{alto} | "
+            f"Modelo: {si_no(d['modelo'])} | "
+            f"Fecha: {si_no(d['fecha'])} | "
+            f"Lat: {a_grados(d['lat'], ('N', 'S'))} | "
+            f"Lon: {a_grados(d['lon'], ('E', 'W'))} | "
+            f"GPS válido: {si_no(gps_valido(d['lat'], d['lon']))} |"
+            f"Nitidez: {d['nitidez']} | "
+            f"Quemado: {d['quemado']}% | "
+            f"Oscuro: {d['oscuro']}% | ")
+
+
 def listar_pics(carpeta):
     """Lista los JPG de la carpeta con sus metadatos."""
     pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
@@ -182,16 +196,7 @@ def listar_pics(carpeta):
     for pic in pics:
         datos = leer_metadatos(pic)
         todos.append(datos)
-        ancho, alto = datos["resolucion"]
-        print(f"{pic.name} | {ancho}x{alto} | "
-            f"Modelo: {si_no(datos['modelo'])} | "
-            f"Fecha: {si_no(datos['fecha'])} | "
-            f"Lat: {a_grados(datos['lat'], ('N', 'S'))} | "
-            f"Lon: {a_grados(datos['lon'], ('E', 'W'))} | "
-            f"GPS válido: {si_no(gps_valido(datos['lat'], datos['lon']))} |"
-            f"Nitidez: {datos['nitidez']} | "
-            f"Quemado: {datos['quemado']}% | "
-            f"Oscuro: {datos['oscuro']}% | ")                
+        print(linea_foto(datos))               
     nit = analizar_nitidez(todos)
     if nit:
         mediana = nit["mediana"]

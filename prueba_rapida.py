@@ -1,7 +1,7 @@
 
 
 
-from revisor_fotos import diferencias_set, analizar_nitidez, analizar_exposicion, analizar_gps, analizar_fechas
+from revisor_fotos import diferencias_set, analizar_nitidez, analizar_exposicion, analizar_gps, analizar_fechas, linea_foto
 
 fotos = [
     {"resolucion": (8192, 4608), "modelo": "A", "iso": 100, "tiempo": 0.00025, "apertura": 1.8},
@@ -36,3 +36,7 @@ datos = [
 ]
 print(analizar_gps(datos))
 print(analizar_fechas(datos))
+
+d = {"nombre": "x.jpg", "resolucion": (8192, 4608), "modelo": "A", "fecha": "2026:12:14 10:00:00",
+     "lat": 43.0, "lon": -2.0, "nitidez": 500.0, "quemado": 0.0, "oscuro": 0.5}
+print(linea_foto(d))
