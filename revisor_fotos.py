@@ -117,6 +117,18 @@ def distancia_m(lat1, lon1, lat2, lon2):
     return math.hypot(dx, dy)
 
 
+def diferencias_set(todos):
+    """Indica qué datos no son iguales en todas las fotos."""
+    tamanos = sorted({f"{d['resolucion'][0]}x{d['resolucion'][1]}" for d in todos})
+    camaras = sorted({str(d["modelo"]) for d in todos})
+    isos = {str(d["iso"]) for d in todos}
+    tiempos = {formato_tiempo(d["tiempo"]) for d in todos}
+    aperturas = {str(d["apertura"]) for d in todos}
+    cambian = [nombre for nombre, valores in (("ISO", isos), ("velocidad", tiempos), ("apertura", aperturas))
+               if len(valores) > 1]
+    return {"tamanos": tamanos, "camaras": camaras, "exposicion": cambian}
+
+
 def listar_pics(carpeta):
     """Lista los JPG de la carpeta con sus metadatos."""
     pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
@@ -126,15 +138,12 @@ def listar_pics(carpeta):
     valores = []
     quemadas = []
     oscuras = []
-    isos = []
-    tiempos = []
-    aperturas = []
-    resoluciones = []
-    modelos = []
     posiciones = []
     fechas = []
+    todos = []
     for pic in pics:
         datos = leer_metadatos(pic)
+        todos.append(datos)
         if datos["fecha"]:
             fechas.append((pic.name, datetime.strptime(datos["fecha"], "%Y:%m:%d %H:%M:%S")))
         if datos["quemado"] is not None:
@@ -154,12 +163,7 @@ def listar_pics(carpeta):
             f"GPS válido: {si_no(gps_valido(datos['lat'], datos['lon']))} |"
             f"Nitidez: {datos['nitidez']} | "
             f"Quemado: {datos['quemado']}% | "
-            f"Oscuro: {datos['oscuro']}% | ")
-        isos.append(str(datos["iso"]))
-        tiempos.append(formato_tiempo(datos["tiempo"]))
-        aperturas.append(str(datos["apertura"]))
-        resoluciones.append(datos["resolucion"])
-        modelos.append(datos["modelo"])   
+            f"Oscuro: {datos['oscuro']}% | ") 
         if gps_valido(datos["lat"], datos["lon"]):
             posiciones.append((pic.name, datos["lat"], datos["lon"]))                 
     if valores:
@@ -179,14 +183,15 @@ def listar_pics(carpeta):
     print(f"Fotos con zonas oscuras (más del {LIMITE_OSCURO}%): {len(oscuras)} de {len(pics)}")
     for valor, nombre in sorted(oscuras, reverse=True):
         print(f"  {nombre} | Oscuro: {valor}%")
-    tamanos = sorted({f"{ancho}x{alto}" for ancho, alto in resoluciones})
-    camaras = sorted({str(m) for m in modelos})
+    dif = diferencias_set(todos)
+    tamanos = dif["tamanos"]
+    camaras = dif["camaras"]
+    cambian = dif["exposicion"]
     if len(tamanos) > 1:
         print(f"\nAVISO: las fotos tienen tamaños distintos ({', '.join(tamanos)}). "
               "En el protocolo todas deben ser iguales: revisa la configuración del dron.")
     if len(camaras) > 1:
         print(f"\nAVISO: las fotos vienen de cámaras distintas ({', '.join(camaras)}).")
-    cambian = [nombre for nombre, lista in (("ISO", isos), ("velocidad", tiempos), ("apertura", aperturas)) if len(set(lista)) > 1]
     if cambian:
         print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(cambian)}); "
               "probablemente está en automático. Fíjala en manual: ISO lo más bajo posible "
