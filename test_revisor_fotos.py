@@ -4,9 +4,10 @@
 import cv2
 import numpy as np
 import pytest
-
-from revisor_fotos import (LIMITE_OSCURO, LIMITE_QUEMADO, NIVEL_OSCURO, NIVEL_QUEMADO, UMBRAL_NITIDEZ,
-                           a_decimal, analizar_exposicion, analizar_nitidez, diferencias_set,
+from datetime import datetime, timedelta
+from revisor_fotos import (LIMITE_OSCURO, LIMITE_PAUSA_S, LIMITE_QUEMADO, LIMITE_SALTO_GPS_M,
+                           NIVEL_OSCURO, NIVEL_QUEMADO, UMBRAL_NITIDEZ, a_decimal, analizar_exposicion,
+                           analizar_fechas, analizar_gps, analizar_nitidez, diferencias_set,
                            exposicion, gps_valido, nitidez)
 
 
@@ -174,3 +175,82 @@ def test_diferencias_set_detecta_tamanos_y_camaras_distintos():
     dif = diferencias_set([foto(), foto(resolucion=(4000, 3000), modelo=None)])
     assert dif["tamanos"] == ["4000x3000", "8192x4608"]
     assert dif["camaras"] == ["A", "None"]
+
+
+INICIO = datetime(2026, 12, 14, 10, 0, 0)
+
+
+def texto_fecha(momento):
+    """Pasa una fecha de Python al formato de texto del EXIF."""
+    return momento.strftime("%Y:%m:%d %H:%M:%S")
+
+
+def metros_al_norte(metros):
+    """Cuánto sumar a la latitud para desplazarse esos metros hacia el norte."""
+    return metros / 111_000
+
+
+def test_analizar_gps_sin_saltos_si_las_fotos_estan_cerca():
+    datos = [
+        {"nombre": "a.jpg", "lat": 43.0, "lon": -2.0},
+        {"nombre": "b.jpg", "lat": 43.0 + metros_al_norte(LIMITE_SALTO_GPS_M - 1), "lon": -2.0},
+    ]
+    assert analizar_gps(datos) == []
+
+
+def test_analizar_gps_detecta_un_salto_grande():
+    datos = [
+        {"nombre": "a.jpg", "lat": 43.0, "lon": -2.0},
+        {"nombre": "b.jpg", "lat": 43.0 + metros_al_norte(LIMITE_SALTO_GPS_M + 1), "lon": -2.0},
+    ]
+    saltos = analizar_gps(datos)
+    assert [(antes, despues) for _, antes, despues in saltos] == [("a.jpg", "b.jpg")]
+    assert saltos[0][0] == pytest.approx(LIMITE_SALTO_GPS_M + 1, abs=0.01)
+
+
+def test_analizar_gps_salta_las_fotos_sin_gps_valido():
+    datos = [
+        {"nombre": "a.jpg", "lat": 43.0, "lon": -2.0},
+        {"nombre": "sin_gps.jpg", "lat": None, "lon": None},
+        {"nombre": "cero.jpg", "lat": 0, "lon": 0},
+        {"nombre": "lejos.jpg", "lat": 43.0 + metros_al_norte(LIMITE_SALTO_GPS_M + 1), "lon": -2.0},
+    ]
+    saltos = analizar_gps(datos)
+    assert [(antes, despues) for _, antes, despues in saltos] == [("a.jpg", "lejos.jpg")]
+
+
+def test_analizar_fechas_detecta_una_pausa_larga():
+    datos = [
+        {"nombre": "a.jpg", "fecha": texto_fecha(INICIO)},
+        {"nombre": "b.jpg", "fecha": texto_fecha(INICIO + timedelta(seconds=LIMITE_PAUSA_S + 1))},
+    ]
+    resultado = analizar_fechas(datos)
+    assert resultado["dias"] == ["14-12-2026"]
+    assert resultado["pausas"] == [(LIMITE_PAUSA_S + 1, "a.jpg", "b.jpg")]
+
+
+def test_analizar_fechas_la_pausa_justo_en_el_limite_no_cuenta():
+    datos = [
+        {"nombre": "a.jpg", "fecha": texto_fecha(INICIO)},
+        {"nombre": "b.jpg", "fecha": texto_fecha(INICIO + timedelta(seconds=LIMITE_PAUSA_S))},
+    ]
+    assert analizar_fechas(datos)["pausas"] == []
+
+
+def test_analizar_fechas_detecta_dias_distintos():
+    datos = [
+        {"nombre": "a.jpg", "fecha": texto_fecha(INICIO)},
+        {"nombre": "b.jpg", "fecha": texto_fecha(INICIO + timedelta(days=1))},
+    ]
+    assert analizar_fechas(datos)["dias"] == ["14-12-2026", "15-12-2026"]
+
+
+def test_analizar_fechas_ignora_las_fotos_sin_fecha():
+    datos = [
+        {"nombre": "a.jpg", "fecha": texto_fecha(INICIO)},
+        {"nombre": "sin_fecha.jpg", "fecha": None},
+        {"nombre": "b.jpg", "fecha": texto_fecha(INICIO + timedelta(seconds=10))},
+    ]
+    resultado = analizar_fechas(datos)
+    assert resultado["dias"] == ["14-12-2026"]
+    assert resultado["pausas"] == []
