@@ -11,3 +11,4 @@ Copia Fotos/
 Explicacion.txt
 salida_*.txt
 informe*.csv
+.pytest_cache/
