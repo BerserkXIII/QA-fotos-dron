@@ -1,10 +1,11 @@
 
 
 import sys
-import pathlib
+import csv
 import cv2
-import statistics
 import math
+import pathlib
+import statistics
 from datetime import datetime
 from PIL import Image, ExifTags
 
@@ -200,7 +201,6 @@ def imprimir_informe(todos):
         print(f"Fotos sospechosas de desenfoque: {len(sospechosas)} de {nit['total']}")
         for valor, nombre in sospechosas:
             print(f"  {nombre} | {valor} | {valor / mediana:.0%} de la mediana")
-
     expo = analizar_exposicion(todos)
     quemadas = expo["quemadas"]
     oscuras = expo["oscuras"]
@@ -210,7 +210,6 @@ def imprimir_informe(todos):
     print(f"Fotos con zonas oscuras (más del {LIMITE_OSCURO}%): {len(oscuras)} de {len(todos)}")
     for valor, nombre in sorted(oscuras, reverse=True):
         print(f"  {nombre} | Oscuro: {valor}%")
-
     dif = diferencias_set(todos)
     if len(dif["tamanos"]) > 1:
         print(f"\nAVISO: las fotos tienen tamaños distintos ({', '.join(dif['tamanos'])}). "
@@ -221,13 +220,11 @@ def imprimir_informe(todos):
         print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(dif['exposicion'])}); "
               "probablemente está en automático. Fíjala en manual: ISO lo más bajo posible "
               "y una velocidad que no cambies durante el vuelo.")
-
     saltos = analizar_gps(todos)
     if saltos:
         print(f"\nAVISO: salto de GPS de más de {LIMITE_SALTO_GPS_M} m entre fotos consecutivas ({len(saltos)}):")
         for metros, antes, despues in sorted(saltos, reverse=True):
             print(f"  {antes} -> {despues} | {metros:.1f} m")
-
     info_fechas = analizar_fechas(todos)
     if len(info_fechas["dias"]) > 1:
         print(f"\nAVISO: las fotos son de días distintos ({', '.join(info_fechas['dias'])}).")
@@ -243,7 +240,30 @@ def leer_carpeta(carpeta):
     return [leer_metadatos(pic) for pic in pics]
 
 
-def listar_pics(carpeta):
+def escribir_csv(todos, ruta):
+    """Guarda un CSV con una fila por foto y si hay que revisarla."""
+    nit = analizar_nitidez(todos)
+    borrosas = {nombre for _, nombre in nit["sospechosas"]} if nit else set()
+    expo = analizar_exposicion(todos)
+    quemadas = {nombre for _, nombre in expo["quemadas"]}
+    oscuras = {nombre for _, nombre in expo["oscuras"]}
+    with open(ruta, "w", newline="", encoding="utf-8") as archivo:
+        escritor = csv.writer(archivo)
+        escritor.writerow(["nombre", "ancho", "alto", "nitidez", "quemado_pct", "oscuro_pct",
+                           "iso", "tiempo", "apertura", "fecha",
+                           "borrosa", "quemada", "oscura", "estado"])
+        for d in todos:
+            ancho, alto = d["resolucion"]
+            es_borrosa = d["nombre"] in borrosas
+            es_quemada = d["nombre"] in quemadas
+            es_oscura = d["nombre"] in oscuras
+            estado = "REVISAR" if (es_borrosa or es_quemada or es_oscura) else "OK"
+            escritor.writerow([d["nombre"], ancho, alto, d["nitidez"], d["quemado"], d["oscuro"],
+                               d["iso"], formato_tiempo(d["tiempo"]), d["apertura"], d["fecha"],
+                               si_no(es_borrosa), si_no(es_quemada), si_no(es_oscura), estado])
+
+
+def listar_pics(carpeta, ruta_csv=None):
     """Lee la carpeta, imprime cada foto y el informe final."""
     todos = leer_carpeta(carpeta)
     if not todos:
@@ -252,16 +272,19 @@ def listar_pics(carpeta):
     for datos in todos:
         print(linea_foto(datos))
     imprimir_informe(todos)
+    if ruta_csv:
+        escribir_csv(todos, ruta_csv)
+        print(f"\nInforme guardado en {ruta_csv}")
   
 
 
 if __name__ == "__main__":
-    carpeta = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
-    if len(sys.argv) != 2:
-        print("Error: python revisor_fotos.py necesita <carpeta> como argumento.")
+    if len(sys.argv) not in (2, 3):
+        print("Uso: python revisor_fotos.py <carpeta> [informe.csv]")
         sys.exit(1)
-    elif not carpeta.is_dir():
+    carpeta = pathlib.Path(sys.argv[1])
+    if not carpeta.is_dir():
         print("Error: La ruta especificada no es una carpeta válida.")
         sys.exit(1)
-    else:
-        listar_pics(carpeta)
+    ruta_csv = pathlib.Path(sys.argv[2]) if len(sys.argv) == 3 else None
+    listar_pics(carpeta, ruta_csv)
