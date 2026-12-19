@@ -1,6 +1,9 @@
 
 
 
+"""
+# Pruebas ya pasadas de revisor_fotos.py
+
 from revisor_fotos import diferencias_set, analizar_nitidez, analizar_exposicion, analizar_gps, analizar_fechas, linea_foto
 
 fotos = [
@@ -39,4 +42,20 @@ print(analizar_fechas(datos))
 
 d = {"nombre": "x.jpg", "resolucion": (8192, 4608), "modelo": "A", "fecha": "2026:12:14 10:00:00",
      "lat": 43.0, "lon": -2.0, "nitidez": 500.0, "quemado": 0.0, "oscuro": 0.5}
-print(linea_foto(d))
+print(linea_foto(d))"""
+
+
+import pathlib
+import tempfile
+from PIL import Image
+from revisor_fotos import leer_carpeta
+
+with tempfile.TemporaryDirectory() as tmp:
+    carpeta = pathlib.Path(tmp)
+    Image.new("RGB", (100, 100), "white").save(carpeta / "blanca.jpg")
+    Image.new("RGB", (100, 100), "black").save(carpeta / "negra.jpg")
+    for d in leer_carpeta(carpeta):
+        print(d["nombre"], d["resolucion"], d["quemado"], d["oscuro"])
+
+with tempfile.TemporaryDirectory() as vacia:
+    print(leer_carpeta(pathlib.Path(vacia)))

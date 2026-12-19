@@ -186,17 +186,8 @@ def linea_foto(d):
             f"Oscuro: {d['oscuro']}% | ")
 
 
-def listar_pics(carpeta):
-    """Lista los JPG de la carpeta con sus metadatos."""
-    pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
-    if not pics:
-        print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
-        sys.exit(1)
-    todos = []
-    for pic in pics:
-        datos = leer_metadatos(pic)
-        todos.append(datos)
-        print(linea_foto(datos))               
+def imprimir_informe(todos):
+    """Analiza la tanda y imprime el informe final."""
     nit = analizar_nitidez(todos)
     if nit:
         mediana = nit["mediana"]
@@ -209,42 +200,58 @@ def listar_pics(carpeta):
         print(f"Fotos sospechosas de desenfoque: {len(sospechosas)} de {nit['total']}")
         for valor, nombre in sospechosas:
             print(f"  {nombre} | {valor} | {valor / mediana:.0%} de la mediana")
+
     expo = analizar_exposicion(todos)
     quemadas = expo["quemadas"]
     oscuras = expo["oscuras"]
-    print(f"\nFotos con zonas quemadas (más del {LIMITE_QUEMADO}%): {len(quemadas)} de {len(pics)}")
+    print(f"\nFotos con zonas quemadas (más del {LIMITE_QUEMADO}%): {len(quemadas)} de {len(todos)}")
     for valor, nombre in sorted(quemadas, reverse=True):
         print(f"  {nombre} | Quemado: {valor}%")
-    print(f"Fotos con zonas oscuras (más del {LIMITE_OSCURO}%): {len(oscuras)} de {len(pics)}")
+    print(f"Fotos con zonas oscuras (más del {LIMITE_OSCURO}%): {len(oscuras)} de {len(todos)}")
     for valor, nombre in sorted(oscuras, reverse=True):
         print(f"  {nombre} | Oscuro: {valor}%")
+
     dif = diferencias_set(todos)
-    tamanos = dif["tamanos"]
-    camaras = dif["camaras"]
-    cambian = dif["exposicion"]
-    if len(tamanos) > 1:
-        print(f"\nAVISO: las fotos tienen tamaños distintos ({', '.join(tamanos)}). "
+    if len(dif["tamanos"]) > 1:
+        print(f"\nAVISO: las fotos tienen tamaños distintos ({', '.join(dif['tamanos'])}). "
               "En el protocolo todas deben ser iguales: revisa la configuración del dron.")
-    if len(camaras) > 1:
-        print(f"\nAVISO: las fotos vienen de cámaras distintas ({', '.join(camaras)}).")
-    if cambian:
-        print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(cambian)}); "
+    if len(dif["camaras"]) > 1:
+        print(f"\nAVISO: las fotos vienen de cámaras distintas ({', '.join(dif['camaras'])}).")
+    if dif["exposicion"]:
+        print(f"\nAVISO: la exposición cambia entre fotos ({', '.join(dif['exposicion'])}); "
               "probablemente está en automático. Fíjala en manual: ISO lo más bajo posible "
               "y una velocidad que no cambies durante el vuelo.")
+
     saltos = analizar_gps(todos)
     if saltos:
         print(f"\nAVISO: salto de GPS de más de {LIMITE_SALTO_GPS_M} m entre fotos consecutivas ({len(saltos)}):")
         for metros, antes, despues in sorted(saltos, reverse=True):
             print(f"  {antes} -> {despues} | {metros:.1f} m")
+
     info_fechas = analizar_fechas(todos)
-    dias = info_fechas["dias"]
-    pausas = info_fechas["pausas"]
-    if len(dias) > 1:
-        print(f"\nAVISO: las fotos son de días distintos ({', '.join(dias)}).")
-    if pausas:
-        print(f"\nAVISO: pausa de más de {LIMITE_PAUSA_S} s entre fotos consecutivas ({len(pausas)}):")
-        for segundos, antes, despues in sorted(pausas, reverse=True):
+    if len(info_fechas["dias"]) > 1:
+        print(f"\nAVISO: las fotos son de días distintos ({', '.join(info_fechas['dias'])}).")
+    if info_fechas["pausas"]:
+        print(f"\nAVISO: pausa de más de {LIMITE_PAUSA_S} s entre fotos consecutivas ({len(info_fechas['pausas'])}):")
+        for segundos, antes, despues in sorted(info_fechas["pausas"], reverse=True):
             print(f"  {antes} -> {despues} | {segundos:.0f} s")
+
+
+def leer_carpeta(carpeta):
+    """Lee los JPG de la carpeta y devuelve la lista de datos de cada foto."""
+    pics = [p for p in sorted(carpeta.iterdir()) if p.suffix.lower() == ".jpg"]
+    return [leer_metadatos(pic) for pic in pics]
+
+
+def listar_pics(carpeta):
+    """Lee la carpeta, imprime cada foto y el informe final."""
+    todos = leer_carpeta(carpeta)
+    if not todos:
+        print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
+        sys.exit(1)
+    for datos in todos:
+        print(linea_foto(datos))
+    imprimir_informe(todos)
   
 
 
