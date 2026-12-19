@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from revisor_fotos import a_decimal, exposicion, gps_valido, nitidez
+from revisor_fotos import NIVEL_OSCURO, NIVEL_QUEMADO, a_decimal, exposicion, gps_valido, nitidez
 
 
 def test_a_decimal_norte():
@@ -60,3 +60,43 @@ def test_nitidez_rayas_mas_que_borrosa():
     rayas = np.tile(fila, (400, 1))
     borrosa = cv2.GaussianBlur(rayas, (0, 0), 4)
     assert nitidez(rayas) > nitidez(borrosa)
+
+
+def test_gps_valido_acepta_cero_en_un_solo_eje():
+    assert gps_valido(0, 5)
+    assert gps_valido(5, 0)
+
+
+def test_gps_valido_rechaza_fuera_de_rango_negativo():
+    assert not gps_valido(-91, 0)
+    assert not gps_valido(0, -181)
+
+
+def test_gps_valido_acepta_los_limites_exactos():
+    assert gps_valido(90, 180)
+    assert gps_valido(-90, -180)
+
+
+def test_exposicion_el_nivel_exacto_cuenta_como_quemado():
+    imagen = np.full((10, 10), NIVEL_QUEMADO, dtype=np.uint8)
+    assert exposicion(imagen)[0] == 100.0
+
+
+def test_exposicion_un_nivel_por_debajo_no_cuenta_como_quemado():
+    imagen = np.full((10, 10), NIVEL_QUEMADO - 1, dtype=np.uint8)
+    assert exposicion(imagen)[0] == 0.0
+
+
+def test_exposicion_el_nivel_exacto_cuenta_como_oscuro():
+    imagen = np.full((10, 10), NIVEL_OSCURO, dtype=np.uint8)
+    assert exposicion(imagen)[1] == 100.0
+
+
+def test_exposicion_un_nivel_por_encima_no_cuenta_como_oscuro():
+    imagen = np.full((10, 10), NIVEL_OSCURO + 1, dtype=np.uint8)
+    assert exposicion(imagen)[1] == 0.0
+
+
+def test_nitidez_imagen_plana_es_cero():
+    plana = np.full((400, 400), 128, dtype=np.uint8)
+    assert nitidez(plana) == 0.0

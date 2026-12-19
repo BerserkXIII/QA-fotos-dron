@@ -2,7 +2,10 @@
 
 
 """
-# Pruebas ya pasadas de revisor_fotos.py
+
+Pruebas ya pasadas, test_revisor_fotos.py sustituye a este archivo. Se mantiene como referencia de pruebas manuales.
+
+"""
 
 from revisor_fotos import diferencias_set, analizar_nitidez, analizar_exposicion, analizar_gps, analizar_fechas, linea_foto
 
@@ -42,7 +45,7 @@ print(analizar_fechas(datos))
 
 d = {"nombre": "x.jpg", "resolucion": (8192, 4608), "modelo": "A", "fecha": "2026:12:14 10:00:00",
      "lat": 43.0, "lon": -2.0, "nitidez": 500.0, "quemado": 0.0, "oscuro": 0.5}
-print(linea_foto(d))"""
+print(linea_foto(d))
 
 
 import pathlib
