@@ -2,13 +2,15 @@
 
 
 import cv2
-import numpy as np
+import csv
 import pytest
+import numpy as np
+from PIL import Image
 from datetime import datetime, timedelta
 from revisor_fotos import (LIMITE_OSCURO, LIMITE_PAUSA_S, LIMITE_QUEMADO, LIMITE_SALTO_GPS_M,
                            NIVEL_OSCURO, NIVEL_QUEMADO, UMBRAL_NITIDEZ, a_decimal, analizar_exposicion,
                            analizar_fechas, analizar_gps, analizar_nitidez, diferencias_set,
-                           exposicion, gps_valido, nitidez)
+                           escribir_csv, exposicion, gps_valido, leer_carpeta, listar_pics, nitidez)
 
 
 def test_a_decimal_norte():
@@ -254,3 +256,81 @@ def test_analizar_fechas_ignora_las_fotos_sin_fecha():
     resultado = analizar_fechas(datos)
     assert resultado["dias"] == ["14-12-2026"]
     assert resultado["pausas"] == []
+
+
+def guardar_imagen(carpeta, nombre, color):
+    """Guarda en la carpeta una imagen JPG lisa del color indicado."""
+    Image.new("RGB", (100, 100), color).save(carpeta / nombre)
+
+
+def leer_filas_csv(ruta):
+    """Lee un CSV y devuelve una lista con una fila (diccionario) por línea."""
+    with open(ruta, newline="", encoding="utf-8") as archivo:
+        return list(csv.DictReader(archivo))
+
+
+def test_leer_carpeta_lee_solo_los_jpg_y_en_orden(tmp_path):
+    guardar_imagen(tmp_path, "b.jpg", "white")
+    guardar_imagen(tmp_path, "a.jpg", "black")
+    (tmp_path / "notas.txt").write_text("no soy una foto", encoding="utf-8")
+    assert [d["nombre"] for d in leer_carpeta(tmp_path)] == ["a.jpg", "b.jpg"]
+
+
+def test_leer_carpeta_mide_la_exposicion_de_cada_foto(tmp_path):
+    guardar_imagen(tmp_path, "blanca.jpg", "white")
+    guardar_imagen(tmp_path, "negra.jpg", "black")
+    datos = {d["nombre"]: d for d in leer_carpeta(tmp_path)}
+    assert datos["blanca.jpg"]["quemado"] == 100.0
+    assert datos["blanca.jpg"]["oscuro"] == 0.0
+    assert datos["negra.jpg"]["quemado"] == 0.0
+    assert datos["negra.jpg"]["oscuro"] == 100.0
+    assert datos["negra.jpg"]["resolucion"] == (100, 100)
+    assert datos["negra.jpg"]["fecha"] is None
+
+
+def test_leer_carpeta_vacia_devuelve_lista_vacia(tmp_path):
+    assert leer_carpeta(tmp_path) == []
+
+
+def test_escribir_csv_marca_las_fotos_que_hay_que_revisar(tmp_path):
+    todos = [foto(nombre=f"{i}.jpg", nitidez=1000, quemado=0.0, oscuro=0.0, fecha="2026:12:14 10:00:00")
+             for i in range(4)]
+    todos.append(foto(nombre="borrosa.jpg", nitidez=100, quemado=0.0, oscuro=0.0, fecha=None))
+    todos.append(foto(nombre="quemada.jpg", nitidez=1000, quemado=LIMITE_QUEMADO + 1, oscuro=0.0, fecha=None))
+    ruta = tmp_path / "informe.csv"
+    escribir_csv(todos, ruta)
+    filas = {f["nombre"]: f for f in leer_filas_csv(ruta)}
+    assert len(filas) == 6
+    assert filas["0.jpg"]["estado"] == "OK"
+    assert filas["0.jpg"]["ancho"] == "8192"
+    assert filas["0.jpg"]["tiempo"] == "1/4000"
+    assert filas["borrosa.jpg"]["estado"] == "REVISAR"
+    assert filas["borrosa.jpg"]["borrosa"] == "sí"
+    assert filas["quemada.jpg"]["estado"] == "REVISAR"
+    assert filas["quemada.jpg"]["quemada"] == "sí"
+    assert filas["quemada.jpg"]["borrosa"] == "no"
+
+
+def test_escribir_csv_sin_datos_de_nitidez_no_rompe(tmp_path):
+    todos = [foto(nombre="a.jpg", nitidez=None, quemado=None, oscuro=None, fecha=None)]
+    ruta = tmp_path / "informe.csv"
+    escribir_csv(todos, ruta)
+    filas = leer_filas_csv(ruta)
+    assert len(filas) == 1
+    assert filas[0]["estado"] == "OK"
+    assert filas[0]["nitidez"] == ""
+
+
+def test_escribir_csv_sobrescribe_el_archivo_anterior(tmp_path):
+    ruta = tmp_path / "informe.csv"
+    escribir_csv([foto(nombre=f"{i}.jpg", nitidez=500, quemado=0.0, oscuro=0.0, fecha=None)
+                  for i in range(3)], ruta)
+    escribir_csv([foto(nombre="unica.jpg", nitidez=500, quemado=0.0, oscuro=0.0, fecha=None)], ruta)
+    assert [f["nombre"] for f in leer_filas_csv(ruta)] == ["unica.jpg"]
+
+
+def test_listar_pics_carpeta_vacia_sale_con_codigo_1(tmp_path, capsys):
+    with pytest.raises(SystemExit) as salida:
+        listar_pics(tmp_path)
+    assert salida.value.code == 1
+    assert "No se encontraron fotos JPG" in capsys.readouterr().out
