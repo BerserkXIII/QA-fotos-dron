@@ -5,6 +5,10 @@ import cv2
 import csv
 import pytest
 import numpy as np
+import os
+import pathlib
+import subprocess
+import sys
 from PIL import Image
 from datetime import datetime, timedelta
 from revisor_fotos import (LIMITE_OSCURO, LIMITE_PAUSA_S, LIMITE_QUEMADO, LIMITE_SALTO_GPS_M,
@@ -334,3 +338,71 @@ def test_listar_pics_carpeta_vacia_sale_con_codigo_1(tmp_path, capsys):
         listar_pics(tmp_path)
     assert salida.value.code == 1
     assert "No se encontraron fotos JPG" in capsys.readouterr().out
+
+
+SCRIPT = pathlib.Path(__file__).parent / "revisor_fotos.py"
+
+
+def lanzar(*argumentos):
+    """Ejecuta revisor_fotos.py como si lo lanzaras desde la terminal."""
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *[str(a) for a in argumentos]],
+        capture_output=True, text=True, encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
+
+
+def test_script_sin_argumentos_muestra_el_uso():
+    resultado = lanzar()
+    assert resultado.returncode == 1
+    assert "Uso:" in resultado.stdout
+
+
+def test_script_con_demasiados_argumentos_muestra_el_uso(tmp_path):
+    resultado = lanzar(tmp_path, "informe.csv", "sobra")
+    assert resultado.returncode == 1
+    assert "Uso:" in resultado.stdout
+
+
+def test_script_con_carpeta_inexistente_da_error(tmp_path):
+    resultado = lanzar(tmp_path / "no_existe")
+    assert resultado.returncode == 1
+    assert "no es una carpeta válida" in resultado.stdout
+
+
+def test_script_con_un_archivo_en_vez_de_carpeta_da_error(tmp_path):
+    archivo = tmp_path / "foto.jpg"
+    archivo.write_text("no soy una carpeta", encoding="utf-8")
+    resultado = lanzar(archivo)
+    assert resultado.returncode == 1
+    assert "no es una carpeta válida" in resultado.stdout
+
+
+def test_script_con_carpeta_sin_fotos_sale_con_codigo_1(tmp_path):
+    resultado = lanzar(tmp_path)
+    assert resultado.returncode == 1
+    assert "No se encontraron fotos JPG" in resultado.stdout
+
+
+def test_script_lista_las_fotos_y_no_crea_csv_si_no_se_pide(tmp_path):
+    fotos = tmp_path / "fotos"
+    fotos.mkdir()
+    guardar_imagen(fotos, "blanca.jpg", "white")
+    guardar_imagen(fotos, "negra.jpg", "black")
+    resultado = lanzar(fotos)
+    assert resultado.returncode == 0
+    assert "blanca.jpg" in resultado.stdout
+    assert "negra.jpg" in resultado.stdout
+    assert list(tmp_path.rglob("*.csv")) == []
+
+
+def test_script_crea_el_csv_si_se_pide(tmp_path):
+    fotos = tmp_path / "fotos"
+    fotos.mkdir()
+    guardar_imagen(fotos, "blanca.jpg", "white")
+    guardar_imagen(fotos, "negra.jpg", "black")
+    informe = tmp_path / "informe.csv"
+    resultado = lanzar(fotos, informe)
+    assert resultado.returncode == 0
+    assert "Informe guardado en" in resultado.stdout
+    assert [f["nombre"] for f in leer_filas_csv(informe)] == ["blanca.jpg", "negra.jpg"]
