@@ -92,19 +92,6 @@ def a_decimal(valores, ref):
     return decimal
 
 
-def a_grados(valor, letras):
-    """Convierte una coordenada decimal a texto en grados, minutos y segundos."""
-    if valor is None:
-        return "sin GPS"
-    letra = letras[0] if valor >= 0 else letras[1]
-    valor = abs(valor)
-    grados = int(valor)
-    resto = (valor - grados) * 60
-    minutos = int(resto)
-    segundos = (resto - minutos) * 60
-    return f"{grados}° {minutos}' {segundos:.2f}\" {letra}"
-
-
 def gps_valido(lat, lon):
     """Devuelve True si las coordenadas son válidas."""
     return lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat != 0 or lon != 0)
@@ -173,22 +160,10 @@ def analizar_fechas(todos):
     return {"dias": dias, "pausas": pausas}
 
 
-def linea_foto(d):
-    """Devuelve el texto de la línea del listado para una foto."""
-    ancho, alto = d["resolucion"]
-    return (f"{d['nombre']} | {ancho}x{alto} | "
-            f"Modelo: {si_no(d['modelo'])} | "
-            f"Fecha: {si_no(d['fecha'])} | "
-            f"Lat: {a_grados(d['lat'], ('N', 'S'))} | "
-            f"Lon: {a_grados(d['lon'], ('E', 'W'))} | "
-            f"GPS válido: {si_no(gps_valido(d['lat'], d['lon']))} |"
-            f"Nitidez: {d['nitidez']} | "
-            f"Quemado: {d['quemado']}% | "
-            f"Oscuro: {d['oscuro']}% | ")
-
 
 def imprimir_informe(todos):
     """Analiza la tanda y imprime el informe final."""
+    print(f"Fotos revisadas: {len(todos)}")
     nit = analizar_nitidez(todos)
     if nit:
         mediana = nit["mediana"]
@@ -250,7 +225,7 @@ def escribir_csv(todos, ruta):
     with open(ruta, "w", newline="", encoding="utf-8") as archivo:
         escritor = csv.writer(archivo)
         escritor.writerow(["nombre", "ancho", "alto", "nitidez", "quemado_pct", "oscuro_pct",
-                           "iso", "tiempo", "apertura", "fecha",
+                           "iso", "tiempo", "apertura", "fecha", "modelo", "gps_valido",
                            "borrosa", "quemada", "oscura", "estado"])
         for d in todos:
             ancho, alto = d["resolucion"]
@@ -260,6 +235,7 @@ def escribir_csv(todos, ruta):
             estado = "REVISAR" if (es_borrosa or es_quemada or es_oscura) else "OK"
             escritor.writerow([d["nombre"], ancho, alto, d["nitidez"], d["quemado"], d["oscuro"],
                                d["iso"], formato_tiempo(d["tiempo"]), d["apertura"], d["fecha"],
+                               d["modelo"], si_no(gps_valido(d["lat"], d["lon"])),
                                si_no(es_borrosa), si_no(es_quemada), si_no(es_oscura), estado])
 
 
@@ -269,8 +245,6 @@ def listar_pics(carpeta, ruta_csv=None):
     if not todos:
         print(f"No se encontraron fotos JPG en la carpeta {carpeta}.")
         sys.exit(1)
-    for datos in todos:
-        print(linea_foto(datos))
     imprimir_informe(todos)
     if ruta_csv:
         escribir_csv(todos, ruta_csv)

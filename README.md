@@ -27,20 +27,21 @@ python revisor_fotos.py "C:\fotografias\vuelo-01" informe_vuelo-01.csv
 
 El segundo argumento es opcional. Si se indica, se genera un informe CSV.
 
-#### Revisión de cada fotografía
+#### Datos que se revisan
 
-Para cada archivo `.jpg`, en mayúsculas o minúsculas, el script muestra:
+El programa procesa todos los archivos `.jpg`, en mayúsculas o minúsculas, y lee los EXIF principales, los datos de la toma y el bloque GPS. Para el análisis utiliza:
 
 - Resolución.
 - Modelo de cámara o dron, cuando está disponible.
 - Fecha y hora original de la toma.
-- Latitud y longitud en grados, minutos y segundos.
-- Si las coordenadas GPS tienen formato y rango válidos.
+- Latitud y longitud.
+- Validez básica de las coordenadas GPS.
 - Nitidez.
 - Porcentaje de píxeles quemados.
 - Porcentaje de píxeles oscuros.
+- ISO, velocidad de obturación y apertura.
 
-El programa lee los EXIF principales, los datos de la toma y el bloque GPS. Los campos ausentes no impiden procesar el resto de la fotografía.
+Los campos ausentes no impiden procesar el resto de la fotografía. La salida por consola ya no muestra una línea individual por cada foto: se centra en el resumen de la tanda y en las fotografías que requieren atención.
 
 #### Nitidez
 
@@ -81,6 +82,8 @@ Además de revisar imágenes individuales, el script compara las fotografías y 
 - Fotografía de varios días.
 - Pausas superiores a 60 s entre fechas consecutivas.
 
+Al comenzar el resumen se muestra `Fotos revisadas: N`, con el número de imágenes procesadas. Después se presentan la mediana y límite de nitidez, las fotos sospechosas, los porcentajes de exposición problemática y los avisos de coherencia.
+
 Los valores GPS y pausa están confirmados en `revisor_fotos.py` como `LIMITE_SALTO_GPS_M = 5` y `LIMITE_PAUSA_S = 60`.
 
 Los cambios de exposición pueden indicar modo automático. Para fotogrametría conviene confirmar manualmente ISO, velocidad y apertura antes del vuelo.
@@ -101,17 +104,42 @@ Si se proporciona una ruta de salida, `escribir_csv()` genera una fila por fotog
 - Velocidad de obturación.
 - Apertura.
 - Fecha.
+- Modelo de cámara o dron.
+- Validez GPS.
 - `borrosa`, `quemada` y `oscura`, con los valores `sí` o `no`.
 - `estado`, con `OK` o `REVISAR`.
+
+La cabecera actual contiene:
+
+```text
+nombre,ancho,alto,nitidez,quemado_pct,oscuro_pct,iso,tiempo,apertura,fecha,modelo,gps_valido,borrosa,quemada,oscura,estado
+```
 
 El estado es `REVISAR` si la foto está marcada como borrosa, quemada o oscura. Las coincidencias de nombres se procesan sin distinguir mayúsculas/minúsculas en la extensión; el contenido se escribe como UTF-8.
 
 Ejemplo:
 
 ```csv
-nombre,ancho,alto,nitidez,quemado_pct,oscuro_pct,iso,tiempo,apertura,fecha,borrosa,quemada,oscura,estado
-DJI_0001.JPG,4000,3000,1250.4,0.2,1.1,100,1/1250,f/5.6,2026:12:14 10:00:00,no,no,no,OK
+nombre,ancho,alto,nitidez,quemado_pct,oscuro_pct,iso,tiempo,apertura,fecha,modelo,gps_valido,borrosa,quemada,oscura,estado
+DJI_0001.JPG,4000,3000,1250.4,0.2,1.1,100,1/1250,1.8,2026:12:14 10:00:00,FC9313,sí,no,no,no,OK
 ```
+
+Ejemplo esquemático de la salida actual por consola:
+
+```text
+Fotos revisadas: 41
+
+Mediana de nitidez: ... | Límite (75 %): ...
+Fotos sospechosas de desenfoque: ... de 41
+  nombre.JPG | ... | ... % de la mediana
+
+Fotos con zonas quemadas (más del 1.0%): ...
+Fotos con zonas oscuras (más del 5.0%): ...
+
+AVISO: la exposición cambia entre fotos (...)
+```
+
+Los datos individuales de todas las fotografías quedan disponibles en el informe CSV. Sin el segundo argumento, la consola muestra únicamente el resumen agregado.
 
 #### Código de salida
 

@@ -8,7 +8,7 @@ __pycache__/
 fotos/
 Copia Fotos/
 *.csv
+!ejemplo_medidas.csv
 Explicacion.txt
 salida_*.txt
-informe*.csv
 .pytest_cache/

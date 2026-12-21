@@ -114,7 +114,7 @@ def test_nitidez_imagen_plana_es_cero():
 def foto(**cambios):
     """Crea los datos de una foto inventada; lo que se indique sustituye al valor por defecto."""
     base = {"nombre": "a.jpg", "resolucion": (8192, 4608), "modelo": "A",
-            "iso": 100, "tiempo": 0.00025, "apertura": 1.8}
+            "iso": 100, "tiempo": 0.00025, "apertura": 1.8, "lat": 43.0, "lon": -2.0}
     base.update(cambios)
     return base
 
@@ -384,15 +384,14 @@ def test_script_con_carpeta_sin_fotos_sale_con_codigo_1(tmp_path):
     assert "No se encontraron fotos JPG" in resultado.stdout
 
 
-def test_script_lista_las_fotos_y_no_crea_csv_si_no_se_pide(tmp_path):
+def test_script_resume_las_fotos_revisadas_y_no_crea_csv_si_no_se_pide(tmp_path):
     fotos = tmp_path / "fotos"
     fotos.mkdir()
     guardar_imagen(fotos, "blanca.jpg", "white")
     guardar_imagen(fotos, "negra.jpg", "black")
     resultado = lanzar(fotos)
     assert resultado.returncode == 0
-    assert "blanca.jpg" in resultado.stdout
-    assert "negra.jpg" in resultado.stdout
+    assert "Fotos revisadas: 2" in resultado.stdout
     assert list(tmp_path.rglob("*.csv")) == []
 
 
@@ -406,3 +405,16 @@ def test_script_crea_el_csv_si_se_pide(tmp_path):
     assert resultado.returncode == 0
     assert "Informe guardado en" in resultado.stdout
     assert [f["nombre"] for f in leer_filas_csv(informe)] == ["blanca.jpg", "negra.jpg"]
+
+
+def test_escribir_csv_incluye_modelo_y_gps_valido(tmp_path):
+    todos = [foto(nombre="con_gps.jpg", nitidez=500, quemado=0.0, oscuro=0.0, fecha=None),
+             foto(nombre="sin_gps.jpg", nitidez=500, quemado=0.0, oscuro=0.0, fecha=None,
+                  lat=None, lon=None, modelo=None)]
+    ruta = tmp_path / "informe.csv"
+    escribir_csv(todos, ruta)
+    filas = {f["nombre"]: f for f in leer_filas_csv(ruta)}
+    assert filas["con_gps.jpg"]["modelo"] == "A"
+    assert filas["con_gps.jpg"]["gps_valido"] == "sí"
+    assert filas["sin_gps.jpg"]["modelo"] == ""
+    assert filas["sin_gps.jpg"]["gps_valido"] == "no"
