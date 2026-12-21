@@ -1,89 +1,190 @@
 # QA Drone
 
-Proyecto inicial para verificar metadatos EXIF y nitidez en fotografías realizadas con drones para procesos de fotogrametría.
+Herramientas de control de calidad para proyectos de fotogrametría con dron. El proyecto tiene dos partes:
 
-## Qué hace
+1. Antes de procesar las fotografías, `revisor_fotos.py` hace una revisión técnica de la tanda.
+2. Después de generar un modelo 3D, `comparar_medidas.py` compara las medidas obtenidas del modelo con medidas de referencia tomadas a mano.
 
-QA Drone ayuda a hacer una revisión previa de un conjunto de fotografías aéreas antes de usarlo en un flujo de fotogrametría. La herramienta no sustituye la inspección visual ni garantiza por sí sola la calidad de un levantamiento; sirve para detectar de forma rápida posibles problemas técnicos y facilitar su corrección antes del procesamiento.
+El objetivo no es demostrar por sí solo la precisión métrica de un levantamiento, sino detectar problemas de captura y proporcionar una prueba reproducible de la calidad del modelo.
 
-Analiza todos los archivos `.jpg` de una carpeta y muestra, por cada foto:
+## Qué hace el proyecto
 
-- Resolución de la imagen.
-- Modelo de cámara o dron, si está disponible en los EXIF.
+### Puerta de calidad antes de procesar
+
+El script `revisor_fotos.py` recibe una carpeta de imágenes y revisa su resolución, metadatos EXIF y características visuales. Sirve para localizar fotografías dudosas antes de incluirlas en el proceso fotogramétrico y para detectar posibles incoherencias de vuelo o configuración.
+
+Uso:
+
+```bash
+python revisor_fotos.py <carpeta> [informe.csv]
+```
+
+Ejemplo:
+
+```bash
+python revisor_fotos.py "C:\fotografias\vuelo-01" informe_vuelo-01.csv
+```
+
+El segundo argumento es opcional. Si se indica, se genera un informe CSV.
+
+#### Revisión de cada fotografía
+
+Para cada archivo `.jpg`, en mayúsculas o minúsculas, el script muestra:
+
+- Resolución.
+- Modelo de cámara o dron, cuando está disponible.
 - Fecha y hora original de la toma.
-- Coordenadas GPS convertidas y presentadas en grados, minutos y segundos.
-- Validez básica de las coordenadas GPS.
-- Nivel de nitidez.
+- Latitud y longitud en grados, minutos y segundos.
+- Si las coordenadas GPS tienen formato y rango válidos.
+- Nitidez.
 - Porcentaje de píxeles quemados.
 - Porcentaje de píxeles oscuros.
 
-Además, realiza controles sobre el conjunto completo:
+El programa lee los EXIF principales, los datos de la toma y el bloque GPS. Los campos ausentes no impiden procesar el resto de la fotografía.
 
-- Calcula la mediana de nitidez y marca imágenes por debajo del 75 % de esa mediana como sospechosas de desenfoque.
-- Muestra un aviso si la mediana está por debajo del mínimo orientativo de 600.
-- Identifica fotos con más del 1 % de píxeles quemados.
-- Identifica fotos con más del 5 % de píxeles oscuros.
-- Comprueba si hay cambios de resolución o de cámara entre fotografías.
-- Detecta cambios en ISO, velocidad de obturación y apertura que puedan indicar exposición automática.
-- Detecta saltos GPS superiores a 5 m entre posiciones consecutivas válidas.
-- Detecta pausas superiores a 60 segundos entre fechas consecutivas de las fotografías.
-- Comprueba si las fotos proceden de días distintos.
+#### Nitidez
 
-### Metadatos analizados
+La nitidez se calcula sobre una versión en escala de grises reducida al 25 % del tamaño original y aplicando el operador Laplaciano. El valor mostrado es la varianza del resultado:
 
-El script lee diferentes cajones EXIF:
+- Valores más altos suelen indicar más contraste o detalle.
+- Valores más bajos pueden indicar desenfoque, movimiento o una escena con poco detalle.
+- Es una medida relativa a la tanda y depende de la escena, iluminación, altura y configuración.
 
-- Metadatos principales de la imagen: resolución y modelo.
-- Metadatos de la toma: fecha original y parámetros de exposición, entre ellos ISO, tiempo de exposición y apertura.
-- Metadatos GPS: latitud, longitud y sus referencias norte/sur y este/oeste.
+Para detectar imágenes sospechosas se calcula la mediana de nitidez de todas las fotografías con dato disponible. Una foto se marca como borrosa si está por debajo del 75 % de esa mediana. El límite no elimina fotos automáticamente.
 
-Los campos que no existan en una fotografía se muestran como ausentes o no disponibles. Las coordenadas se consideran válidas si están presentes y se encuentran dentro de los rangos geográficos esperados; además, la posición `(0, 0)` se considera inválida.
+Si la mediana está por debajo de 600, el programa añade un aviso orientativo: toda la tanda puede estar borrosa y conviene revisar algunas fotografías al 100 % de zoom. Este mínimo provisional se calibró con una tanda de 41 fotografías tomadas en un día de sol.
 
-### Nitidez
+#### Exposición
 
-La nitidez se calcula convirtiendo la fotografía a escala de grises, reduciéndola al 25 % de su tamaño y aplicando el operador Laplaciano. Se utiliza la varianza del resultado:
+Sobre la imagen en escala de grises se cuentan:
 
-- Una varianza mayor suele indicar más bordes y detalle.
-- Una varianza menor suele indicar una imagen menos contrastada o desenfocada.
-- El resultado depende de la escena, el contenido, la resolución y las condiciones de vuelo, por lo que no es una medida absoluta.
+- Píxeles quemados: brillo mayor o igual a 250.
+- Píxeles oscuros: brillo menor o igual a 5.
 
-La mediana del conjunto se usa como referencia porque es menos sensible a valores extremos que la media. Una fotografía se considera sospechosa si su nitidez es inferior al 75 % de la mediana.
+Una fotografía se considera problemática por exposición si supera:
 
-Los umbrales actuales son orientativos y provisionales: `600` se calibró inicialmente con fotografías tomadas bajo sol. Deben ajustarse con pruebas propias para cada dron, cámara, altura, iluminación y tipo de vuelo.
+- 1 % de píxeles quemados.
+- 5 % de píxeles oscuros.
 
-### Exposición
+Los umbrales son configurables al inicio de `revisor_fotos.py`. Están definidos como límites provisionales y deben recalibrarse si cambian las condiciones de luz, por ejemplo en días nublados.
 
-Se analiza una versión en escala de grises de cada fotografía:
+#### Avisos sobre el conjunto
 
-- Un píxel se considera quemado si su brillo es igual o superior a 250.
-- Un píxel se considera oscuro si su brillo es igual o inferior a 5.
-- La imagen se informa como problemática si supera el 1 % de píxeles quemados o el 5 % de píxeles oscuros.
+Además de revisar imágenes individuales, el script compara las fotografías y avisa si encuentra:
 
-Estos límites son configurables al inicio de `revisor_fotos.py`. También se avisa si ISO, velocidad o apertura cambian entre fotografías, ya que puede indicar que el modo automático no está fijado.
+- Imágenes por debajo del umbral relativo de desenfoque.
+- Exposición quemada o oscura por encima de los límites.
+- Resoluciones distintas.
+- Cámaras o modelos distintos.
+- Cambios de ISO, velocidad de obturación o apertura.
+- Saltos GPS superiores a 5 m entre posiciones válidas consecutivas.
+- Fotografía de varios días.
+- Pausas superiores a 60 s entre fechas consecutivas.
 
-Para fotogrametría suele recomendarse revisar la configuración manual de la cámara: exposición fija, ISO lo más bajo posible y una velocidad adecuada para evitar movimiento de la aeronave o de la imagen.
+Los valores GPS y pausa están confirmados en `revisor_fotos.py` como `LIMITE_SALTO_GPS_M = 5` y `LIMITE_PAUSA_S = 60`.
 
-### Consistencia del vuelo
+Los cambios de exposición pueden indicar modo automático. Para fotogrametría conviene confirmar manualmente ISO, velocidad y apertura antes del vuelo.
 
-Las alertas de GPS y tiempo tienen como finalidad localizar anomalías de captura:
+El salto GPS compara únicamente posiciones válidas consecutivas y usa una aproximación local a partir de latitud y longitud. No valida la precisión absoluta de las coordenadas ni sustituye RTK. Este dron no lleva RTK, la altitud no es fiable y el proyecto no la utiliza.
 
-- Un salto GPS compara posiciones válidas consecutivas y avisa si la distancia aproximada supera 5 m.
-- La distancia se calcula con una aproximación local a partir de las diferencias de latitud y longitud.
-- Una pausa compara las marcas de fecha consecutivas y avisa si supera 60 segundos.
-- Las fechas de distintas fotografías también se agrupan por día.
+Las pausas se calculan a partir de las fechas EXIF consecutivas. Las comprobaciones de días, pausa y GPS ayudan a detectar vuelos mezclados, pausas largas o errores de captura, pero requieren interpretación por parte del usuario.
 
-Estas comprobaciones ayudan a detectar vuelos mezclados, posiciones incorrectas, pausas largas o posibles errores de captura, pero no validan por sí mismas la precisión absoluta de las coordenadas.
+#### Informe CSV
 
-## Requisitos
+Si se proporciona una ruta de salida, `escribir_csv()` genera una fila por fotografía con:
+
+- Nombre.
+- Ancho y alto.
+- Nitidez.
+- Porcentajes de píxeles quemados y oscuros.
+- ISO.
+- Velocidad de obturación.
+- Apertura.
+- Fecha.
+- `borrosa`, `quemada` y `oscura`, con los valores `sí` o `no`.
+- `estado`, con `OK` o `REVISAR`.
+
+El estado es `REVISAR` si la foto está marcada como borrosa, quemada o oscura. Las coincidencias de nombres se procesan sin distinguir mayúsculas/minúsculas en la extensión; el contenido se escribe como UTF-8.
+
+Ejemplo:
+
+```csv
+nombre,ancho,alto,nitidez,quemado_pct,oscuro_pct,iso,tiempo,apertura,fecha,borrosa,quemada,oscura,estado
+DJI_0001.JPG,4000,3000,1250.4,0.2,1.1,100,1/1250,f/5.6,2026:12:14 10:00:00,no,no,no,OK
+```
+
+#### Código de salida
+
+El script termina con código 1 si:
+
+- Falta la carpeta o se proporcionan demasiados argumentos.
+- La ruta no corresponde a una carpeta.
+- La carpeta no contiene ningún archivo `.jpg`.
+
+Con una ejecución correcta termina con código 0.
+
+### Precisión del modelo 3D
+
+`comparar_medidas.py` comprueba si las medidas tomadas sobre un modelo fotogramétrico se acercan a referencias hechas a mano.
+
+Uso:
+
+```bash
+python comparar_medidas.py medidas.csv
+```
+
+El CSV debe tener una fila por medida y estas columnas:
+
+```text
+id,tipo,pasada_m,manual_1,manual_2,manual_3,modelo
+```
+
+Todos los valores métricos se esperan en milímetros, salvo `pasada_m`, que indica la distancia de captura en metros.
+
+Puede usarse `ejemplo_medidas.csv` como referencia.
+
+#### Evaluación de cada fila
+
+Para cada medida:
+
+- Referencia = media de las tres medidas manuales.
+- Error = modelo − referencia.
+- Dispersión = máxima medida manual − mínima medida manual.
+- Si la dispersión supera 1 mm, la fila se marca `REPETIR MEDIDA`.
+- Si el error absoluto es menor o igual a 2 mm y la fila es fiable, se marca `PASA`; en caso contrario `FALLA`.
+
+El signo del error permite detectar sesgos. Por ejemplo, errores positivos pueden indicar que el modelo mide sistemáticamente por encima de la referencia.
+
+Las filas cuyo tipo es `barra_comprobacion` no se incluyen en el porcentaje general: se evalúan aparte.
+
+#### Resumen por pasada
+
+El script agrupa los resultados por el valor `pasada_m` y presenta:
+
+- Número de medidas fiables; el mínimo es 20.
+- Porcentaje de medidas fiables que pasan; el mínimo es 90 %.
+- Error medio con signo, que sirve para detectar errores sistemáticos.
+- Error máximo absoluto y la medida que lo produjo.
+- Resultado de la barra de comprobación.
+- Medidas con dispersión manual superior a 1 mm, listadas para repetir.
+
+Una pasada es `PASADA VÁLIDA` solo si:
+
+- Tiene al menos 20 medidas fiables.
+- Al menos el 90 % de esas medidas pasa.
+- Existe al menos una barra de comprobación y todas las barras fiables pasan.
+
+La barra de comprobación no entra en el porcentaje del 90 %, se juzga aparte y no admite ningún fallo. Las medidas marcadas `REPETIR MEDIDA` no cuentan como fiables ni para el mínimo ni para el porcentaje.
+
+## Requisitos e instalación
 
 - Python 3.
 - Pillow.
 - OpenCV.
 - NumPy.
+- Para ejecutar los tests: pytest.
 
 Las dependencias están indicadas en `requirements.txt`.
-
-## Instalación
 
 Desde la carpeta del proyecto:
 
@@ -93,92 +194,51 @@ venv\Scripts\activate
 python -m pip install -r requirements.txt
 ```
 
-## Uso
+## Tests
 
-Pasa como argumento la carpeta que contiene las fotos:
-
-```bash
-python revisor_fotos.py "C:\ruta\a\las\fotografias"
-```
-
-La ruta debe ser una carpeta existente. El script procesa únicamente archivos cuya extensión sea `.jpg`, sin distinguir mayúsculas de minúsculas. Si no se proporciona exactamente un argumento, la ruta no existe o no contiene fotos JPEG, se muestra un error y la ejecución termina.
-
-Ejemplo de salida:
-
-```text
-DJI_0001.JPG | 4000x3000 | Modelo: sí | Fecha: sí | Lat: 40° 12' 34.56" N | Lon: 3° 7' 48.90" W | GPS válido: sí | Nitidez: 1250.4 | Quemado: 0.2% | Oscuro: 1.1%
-
-Mediana de nitidez: 1180.5 | Límite (75 %): 885.4
-Fotos sospechosas de desenfoque: 2 de 10
-  DJI_0008.JPG | 420.3 | 36 % de la mediana
-  DJI_0009.JPG | 510.8 | 43 % de la mediana
-
-Fotos con zonas quemadas (más del 1.0%): ...
-Fotos con zonas oscuras (más del 5.0%): ...
-```
-
-## Scripts adicionales
-
-### Comparación de medidas
-
-`comparar_medidas.py` evalúa medidas tomadas sobre un modelo frente a medidas manuales registradas en CSV:
+Con el entorno virtual activo:
 
 ```bash
-python comparar_medidas.py medidas.csv
+python -m pytest -v
 ```
 
-El CSV debe contener las columnas `id`, `tipo`, `pasada_m`, `manual_1`, `manual_2`, `manual_3` y `modelo`. Puede usarse `ejemplo_medidas.csv` como referencia.
+El proyecto incluye 49 tests sobre `revisor_fotos.py`: tests unitarios con datos inventados, tests de integración con carpetas temporales y tests de línea de comandos. También se realizaron pruebas de mutación manuales: se rompió el código de forma controlada para comprobar que los tests detectaban cambios que deberían fallar.
 
-Para cada fila calcula:
+Los tests cubren, entre otros aspectos:
 
-- La media de las tres medidas manuales, usada como referencia.
-- La dispersión entre las tres medidas manuales.
-- El error entre el valor del modelo y la referencia.
-- Si la dispersión está dentro del límite permitido.
-- Si el error absoluto está dentro del límite permitido.
+- Conversión y validación de GPS.
+- Límites exactos de los criterios de quemado y oscuridad.
+- Nitidez y detección de imágenes borrosas.
+- Consistencia de resolución, cámara y parámetros de exposición.
+- Saltos GPS y pausas temporales.
+- Lectura de carpetas y generación/sobrescritura de informes CSV.
+- Códigos de salida y mensajes de la interfaz de línea de comandos.
 
-La barra de comprobación se identifica mediante el valor `barra_comprobacion` en la columna `tipo` y se evalúa aparte de las demás medidas.
+## Privacidad y archivos excluidos
 
-### Pruebas de desenfoque
+Las fotografías pueden contener GPS y otros datos personales o sensibles. No se deben subir al repositorio ni compartir sin comprobar primero su procedencia y permisos.
 
-Dentro de `scripts de prueba` hay utilidades para estudiar el comportamiento del algoritmo de nitidez:
+El `.gitignore` actual excluye entornos virtuales, cachés Python y archivos generados, incluidas carpetas de fotos, archivos `salida_*.txt`, informes `informe*.csv`, archivos CSV y `.pytest_cache/`. Tampoco incluye `.vscode/` en el bloque observado; si se desea excluir esa carpeta, debe añadirse explícitamente.
 
-- `prueba_desenfoque.py`: calcula la nitidez sobre la imagen original y aplica desenfoques gaussianos con sigmas 1, 2, 4 y 8.
-- `prueba_desenfoque2.py`: aplica el mismo análisis después de reducir la imagen, siguiendo el enfoque usado por el programa principal.
-- `ver_exif.py`: muestra campos EXIF de toma relevantes para varias fotografías y un resumen de los valores encontrados.
+## Limitaciones
 
-Las utilidades de desenfoque reciben la ruta de una imagen como argumento:
-
-```bash
-python "scripts de prueba\prueba_desenfoque.py" "C:\ruta\foto.jpg"
-python "scripts de prueba\prueba_desenfoque2.py" "C:\ruta\foto.jpg"
-```
-
-`ver_exif.py` recibe una carpeta:
-
-```bash
-python "scripts de prueba\ver_exif.py" "C:\ruta\a\las\fotografias"
-```
-
-### Limitaciones actuales
-
-- Es un proyecto inicial y algunos umbrales son provisionales.
-- Los controles dependen de que las fotografías incluyan EXIF y, en especial, GPS.
-- No todos los drones o cámaras almacenan los mismos campos.
-- Los saltos GPS son una aproximación y no sustituyen una comprobación georreferenciada.
-- Los avisos de nitidez y exposición deben interpretarse junto con una revisión visual.
-- El resultado de nitidez puede variar por escena, iluminación, resolución y altura de vuelo.
+- Los umbrales de nitidez y exposición son provisionales y deben recalibrarse con nuevas tandas y condiciones de luz.
+- La nitidez es relativa a cada tanda y no garantiza que una imagen sea adecuada para fotogrametría por sí sola.
+- Los resultados dependen de la escena, resolución, iluminación y altura de vuelo.
+- El script no garantiza precisión milimétrica; esa validez corresponde a la prueba de medidas del modelo.
+- Los controles GPS requieren EXIF presentes y no sustituyen datos RTK o una comprobación georreferenciada.
+- No todos los drones o cámaras almacenan los mismos campos EXIF.
 
 ## Prueba de Precisión
 
-### Criterios de aceptación:
+### Criterios de aceptación
 
 - Longitud de barras: por determinar.
 - Error máximo por medida: 2 mm. Es la diferencia entre la medida del modelo y la media de las tres medidas a mano, sin contar el signo.
-- Porcentaje que debe pasar: 90 %, con un mínimo de 20 medidas por pasada. Con 20, el 90 % admite como máximo 2 fallos.
-- Barra de comprobación: 2 mm. A 3 m de distancia un píxel son ~0,55 mm, y con un error de 1 mm al marcar los puntos, exigir 1 mm sería pedir casi un acierto perfecto. Si con 2 mm sale muy bien, la prueba ya lo dirá.
-- Cada pasada (1,5 m y 3 m) se evalúa por separado, para saber a qué distancia sirve el método.
+- Porcentaje que debe pasar: 90 %, con un mínimo de 20 medidas fiables por pasada. Con 20 medidas, la pasada puede admitir como máximo 2 fallos si se alcanza exactamente el 90 %.
+- Barra de comprobación: 2 mm. A 3 m de distancia un píxel es aproximadamente 0,55 mm, y con un error de 1 mm al marcar los puntos exigir 1 mm sería pedir casi un acierto perfecto. Si con 2 mm el resultado es bueno, la prueba lo confirmará.
+- Cada pasada (1,5 m y 3 m) se evalúa por separado para determinar a qué distancia sirve el método.
 - Si las tres medidas manuales de un mismo punto difieren en más de 1 mm entre sí, se repite la medida.
-- Las filas «REPETIR MEDIDA» no cuentan en el porcentaje ni en el mínimo de 20. No se pueden juzgar, así que ni suman ni restan. Se listan aparte. Si hay demasiadas, el mínimo no se alcanza y hay que repetir esas medidas.
+- Las filas `REPETIR MEDIDA` no cuentan en el porcentaje ni en el mínimo de 20. No se pueden juzgar, por lo que no suman ni restan al porcentaje. Si hay demasiadas, no se alcanza el mínimo y deben repetirse.
 - La barra de comprobación no entra en el 90 %. Se juzga sola y no admite ningún fallo.
-- Una pasada es válida solo si se cumplen las tres cosas: hay al menos 20 medidas fiables, pasa el 90 % o más, y la barra está bien.
+- Una pasada es válida solo si se cumplen las tres condiciones: al menos 20 medidas fiables, al menos el 90 % de aciertos y barra de comprobación válida.
