@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from comparar_medidas import (DISPERSION_MAX_MM, ERROR_MAX_MM, MEDIDAS_MIN, PORCENTAJE_MIN,
-                              TIPO_BARRA, evaluar, leer_medidas, resumen, veredicto)
+                              TIPO_BARRA, ErrorCSV, evaluar, leer_medidas, resumen, veredicto)
 
 SCRIPT = pathlib.Path(__file__).parent / "comparar_medidas.py"
 CABECERA = "id,tipo,pasada_m,manual_1,manual_2,manual_3,modelo\n"
@@ -203,3 +203,105 @@ def test_script_lee_un_csv_y_muestra_el_resumen(tmp_path):
     assert "1 | largo_banco" in resultado.stdout
     assert "=== Pasada a 1.5 m ===" in resultado.stdout
     assert "PASADA NO VÁLIDA" in resultado.stdout
+
+
+FILA_OK = "1,largo_banco,1.5,1500.0,1501.0,1500.5,1502.1\n"
+
+
+def csv_con(tmp_path, texto, nombre="medidas.csv"):
+    """Crea un CSV de prueba con el texto indicado y devuelve su ruta."""
+    ruta = tmp_path / nombre
+    ruta.write_text(texto, encoding="utf-8")
+    return ruta
+
+
+def comprobar_error(resultado, *frases):
+    """Comprueba que el script terminó con un mensaje claro y sin traza de error."""
+    assert resultado.returncode == 1
+    assert "Traceback" not in resultado.stderr
+    for frase in frases:
+        assert frase in resultado.stdout
+
+
+def test_sin_argumentos_muestra_el_uso():
+    comprobar_error(lanzar(), "Uso:")
+
+
+def test_con_demasiados_argumentos_muestra_el_uso():
+    comprobar_error(lanzar("a.csv", "b.csv"), "Uso:")
+
+
+def test_archivo_inexistente_da_error_claro(tmp_path):
+    comprobar_error(lanzar(tmp_path / "no_existe.csv"), "no se encuentra el archivo")
+
+
+def test_una_carpeta_en_vez_de_archivo_da_error_claro(tmp_path):
+    comprobar_error(lanzar(tmp_path), "no se encuentra el archivo")
+
+
+def test_falta_una_columna(tmp_path):
+    ruta = csv_con(tmp_path, "id,tipo,pasada_m,manual_1,manual_2,manual_3\n"
+                             "1,largo_banco,1.5,1500.0,1501.0,1500.5\n")
+    comprobar_error(lanzar(ruta), "Faltan columnas", "modelo")
+
+
+def test_linea_en_blanco_antes_de_la_cabecera(tmp_path):
+    comprobar_error(lanzar(csv_con(tmp_path, "\n" + CABECERA + FILA_OK)),
+                    "Faltan columnas", "sin líneas en blanco")
+
+
+def test_archivo_vacio(tmp_path):
+    comprobar_error(lanzar(csv_con(tmp_path, "")), "Faltan columnas")
+
+
+def test_solo_cabecera_no_tiene_medidas(tmp_path):
+    comprobar_error(lanzar(csv_con(tmp_path, CABECERA)), "ninguna medida")
+
+
+def test_celda_vacia(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + "1,largo_banco,1.5,1500.0,,1500.5,1502.1\n")
+    comprobar_error(lanzar(ruta), "Línea 2", "manual_2", "vacía")
+
+
+def test_id_vacio(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + ",largo_banco,1.5,1500.0,1501.0,1500.5,1502.1\n")
+    comprobar_error(lanzar(ruta), "Línea 2", "'id'", "vacía")
+
+
+def test_fila_con_menos_celdas_que_columnas(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + "1,largo_banco,1.5,1500.0,1501.0\n")
+    comprobar_error(lanzar(ruta), "Línea 2", "manual_3", "vacía")
+
+
+def test_numero_escrito_con_texto(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + "1,largo_banco,1.5,1500.0,1501.0,1500.5,mil\n")
+    comprobar_error(lanzar(ruta), "Línea 2", "'mil'", "modelo", "no es un número")
+
+
+def test_coma_decimal_entre_comillas(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + '1,largo_banco,1.5,1500.0,1501.0,1500.5,"1502,1"\n')
+    comprobar_error(lanzar(ruta), "'1502,1'", "punto decimal")
+
+
+def test_coma_decimal_sin_comillas_crea_celdas_de_mas(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + "1,largo_banco,1.5,1500.0,1501.0,1500.5,1502,1\n")
+    comprobar_error(lanzar(ruta), "Línea 2", "más celdas que columnas", "punto")
+
+
+def test_numero_no_finito(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + "1,largo_banco,1.5,1500.0,1501.0,1500.5,nan\n")
+    comprobar_error(lanzar(ruta), "Línea 2", "modelo")
+
+
+def test_csv_con_bom_de_excel_se_lee_bien(tmp_path):
+    ruta = tmp_path / "medidas.csv"
+    ruta.write_text(CABECERA + FILA_OK, encoding="utf-8-sig")
+    resultado = lanzar(ruta)
+    assert resultado.returncode == 0
+    assert "1 | largo_banco" in resultado.stdout
+
+
+def test_leer_medidas_lanza_error_con_el_numero_de_linea(tmp_path):
+    ruta = csv_con(tmp_path, CABECERA + FILA_OK + "2,alto_respaldo,1.5,412.0,x,411.5,411.2\n")
+    with pytest.raises(ErrorCSV, match="Línea 3"):
+        leer_medidas(ruta)

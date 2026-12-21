@@ -133,7 +133,7 @@ Uso:
 python comparar_medidas.py medidas.csv
 ```
 
-El CSV debe tener una fila por medida y estas columnas:
+El CSV debe tener una fila por medida y estas columnas exactas:
 
 ```text
 id,tipo,pasada_m,manual_1,manual_2,manual_3,modelo
@@ -142,6 +142,17 @@ id,tipo,pasada_m,manual_1,manual_2,manual_3,modelo
 Todos los valores métricos se esperan en milímetros, salvo `pasada_m`, que indica la distancia de captura en metros.
 
 Puede usarse `ejemplo_medidas.csv` como referencia.
+
+El archivo debe:
+
+- Tener las columnas anteriores en la primera línea, sin espacios ni una línea en blanco antes de la cabecera.
+- Contener al menos una fila de datos.
+- Tener celdas no vacías en todos los campos.
+- Usar punto como separador decimal (por ejemplo `1500.5`), no coma ni unidades.
+- Contener números finitos.
+- Tener el mismo número de celdas que columnas en cada fila.
+
+El lector acepta archivos UTF-8 con BOM de Excel. Si falta una columna, una celda está vacía o el número no es válido, el programa muestra un error claro con el número de línea y termina con código 1; no imprime una traza de Python. Si no se encuentra el archivo o se pasan argumentos incorrectos, también muestra un mensaje de uso o error.
 
 #### Evaluación de cada fila
 
@@ -204,6 +215,8 @@ python -m pytest -v
 
 El proyecto incluye 49 tests sobre `revisor_fotos.py`: tests unitarios con datos inventados, tests de integración con carpetas temporales y tests de línea de comandos. También se realizaron pruebas de mutación manuales: se rompió el código de forma controlada para comprobar que los tests detectaban cambios que deberían fallar.
 
+También se incluyen 40 tests sobre `comparar_medidas.py`. Comprueban la evaluación de errores y dispersiones, los límites de aceptación, el resumen por pasada, la separación de pasadas, la barra de comprobación, las medidas dudosas y los casos de error de la línea de comandos y de lectura del CSV.
+
 Los tests cubren, entre otros aspectos:
 
 - Conversión y validación de GPS.
@@ -213,6 +226,10 @@ Los tests cubren, entre otros aspectos:
 - Saltos GPS y pausas temporales.
 - Lectura de carpetas y generación/sobrescritura de informes CSV.
 - Códigos de salida y mensajes de la interfaz de línea de comandos.
+- Validación de columnas, celdas, números y formatos incorrectos en el CSV de medidas.
+- Compatibilidad con CSV UTF-8 con BOM de Excel.
+
+En total hay 89 tests recogidos por pytest: 49 para `revisor_fotos.py` y 40 para `comparar_medidas.py`.
 
 ## Privacidad y archivos excluidos
 

@@ -5,6 +5,8 @@ import csv
 import pathlib
 import sys
 import statistics
+import math
+
 
 
 ERROR_MAX_MM = 2.0        # error máximo permitido por medida
@@ -13,17 +15,55 @@ PORCENTAJE_MIN = 90.0     # % de medidas que deben pasar
 MEDIDAS_MIN = 20          # mínimo de medidas fiables por pasada
 TIPO_BARRA = "barra_comprobacion"
 
+
+CAMPOS = ["id", "tipo", "pasada_m", "manual_1", "manual_2", "manual_3", "modelo"]
+
+
+class ErrorCSV(Exception):
+    """Error en la forma o el contenido del CSV de medidas."""
+
+
+def texto(fila, campo, linea):
+    """Devuelve el contenido de una celda; si está vacía, lanza ErrorCSV."""
+    valor = (fila[campo] or "").strip()
+    if not valor:
+        raise ErrorCSV(f"Línea {linea}: la celda '{campo}' está vacía.")
+    return valor
+
+
+def numero(fila, campo, linea):
+    """Convierte una celda en número; si no se puede, lanza ErrorCSV."""
+    contenido = texto(fila, campo, linea)
+    try:
+        valor = float(contenido)
+    except ValueError:
+        raise ErrorCSV(f"Línea {linea}: '{contenido}' en '{campo}' no es un número. "
+                       "Usa punto decimal (1500.5) y sin unidades.")
+    if not math.isfinite(valor):
+        raise ErrorCSV(f"Línea {linea}: '{contenido}' en '{campo}' no es un número válido.")
+    return valor
+
+
 def leer_medidas(ruta):
     """Lee el CSV de medidas y devuelve una lista de filas con los números ya convertidos."""
     filas = []
-    with open(ruta, newline="", encoding="utf-8") as archivo:
-        for fila in csv.DictReader(archivo):
+    with open(ruta, newline="", encoding="utf-8-sig") as archivo:
+        lector = csv.DictReader(archivo)
+        faltan = [c for c in CAMPOS if c not in (lector.fieldnames or [])]
+        if faltan:
+            raise ErrorCSV(f"Faltan columnas en la primera línea: {', '.join(faltan)}. "
+                           f"Debe contener: {','.join(CAMPOS)} (sin líneas en blanco antes).")
+        for fila in lector:
+            linea = lector.line_num
+            if None in fila:
+                raise ErrorCSV(f"Línea {linea}: hay más celdas que columnas. "
+                               "¿Escribiste los decimales con coma? Usa punto (1500.5).")
             filas.append({
-                "id": fila["id"],
-                "tipo": fila["tipo"],
-                "pasada_m": float(fila["pasada_m"]),
-                "manuales": [float(fila["manual_1"]), float(fila["manual_2"]), float(fila["manual_3"])],
-                "modelo": float(fila["modelo"]),
+                "id": texto(fila, "id", linea),
+                "tipo": texto(fila, "tipo", linea),
+                "pasada_m": numero(fila, "pasada_m", linea),
+                "manuales": [numero(fila, c, linea) for c in ("manual_1", "manual_2", "manual_3")],
+                "modelo": numero(fila, "modelo", linea),
             })
     return filas
 
@@ -80,8 +120,23 @@ def resumen(resultados):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Uso: python comparar_medidas.py <medidas.csv>")
+        sys.exit(1)
+    ruta = pathlib.Path(sys.argv[1])
+    if not ruta.is_file():
+        print(f"Error: no se encuentra el archivo {ruta}.")
+        sys.exit(1)
+    try:
+        filas = leer_medidas(ruta)
+    except ErrorCSV as error:
+        print(f"Error: {error}")
+        sys.exit(1)
+    if not filas:
+        print("Error: el archivo no tiene ninguna medida debajo de la cabecera.")
+        sys.exit(1)
     resultados = []
-    for fila in leer_medidas(pathlib.Path(sys.argv[1])):
+    for fila in filas:
         r = evaluar(fila)
         resultados.append(r)
         print(f"{r['id']} | {r['tipo']} | referencia {r['referencia']:.2f} | modelo {r['modelo']} | "
