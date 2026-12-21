@@ -87,7 +87,7 @@ def a_decimal(valores, ref):
     """Convierte coordenadas GPS de grados, minutos y segundos a decimal."""
     grados, minutos, segundos = [float(x) for x in valores]
     decimal = grados + minutos / 60 + segundos / 3600
-    if ref in ["S", "W"]:
+    if ref in ["S", ]:
         decimal *= -1
     return decimal
 
