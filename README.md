@@ -1,5 +1,7 @@
 # QA Drone
 
+![Tests](https://github.com/BerserkXIII/qa-fotos-dron/actions/workflows/tests.yml/badge.svg)
+
 Herramientas de control de calidad para proyectos de fotogrametría con dron. El proyecto tiene dos partes:
 
 1. Antes de procesar las fotografías, `revisor_fotos.py` hace una revisión técnica de la tanda.
@@ -267,12 +269,33 @@ El `.gitignore` actual excluye entornos virtuales, cachés Python y archivos gen
 
 ## Limitaciones
 
-- Los umbrales de nitidez y exposición son provisionales y deben recalibrarse con nuevas tandas y condiciones de luz.
-- La nitidez es relativa a cada tanda y no garantiza que una imagen sea adecuada para fotogrametría por sí sola.
-- Los resultados dependen de la escena, resolución, iluminación y altura de vuelo.
-- El script no garantiza precisión milimétrica; esa validez corresponde a la prueba de medidas del modelo.
-- Los controles GPS requieren EXIF presentes y no sustituyen datos RTK o una comprobación georreferenciada.
+- Los umbrales de nitidez, exposición, GPS y pausas son provisionales. Se han tomado como referencia una tanda de 41 fotografías realizadas con sol y deben recalibrarse con otras tandas y condiciones, como luz nublada.
+- La nitidez es relativa a cada tanda y depende de la textura de la escena y del enfoque. Todavía no está demostrado que eliminar las fotografías marcadas mejore automáticamente el modelo.
+- Los umbrales de exposición, los saltos GPS y las pausas largos no tienen una demostración general de validez fuera de las tandas probadas.
+- `revisor_fotos.py` no valida la precisión del modelo 3D. Esa precisión se comprueba con `comparar_medidas.py` en las condiciones y medidas del banco.
+- El revisor detecta cambios de parámetros de exposición, pero no puede saber por sí solo si el dron estaba configurado en modo automático.
+- El dron no lleva RTK. El GPS se usa para detectar posibles inconsistencias y saltos; la altitud no se usa y el GPS no aporta una escala métrica de referencia.
+- La precisión del modelo no puede ser mejor que la precisión de las barras y de las medidas a mano. Con una tolerancia de 2 mm, las mediciones manuales deben realizarse con instrumento adecuado, como calibre.
+- Una sola ejecución no caracteriza por sí sola la repetibilidad del método. Se han observado variaciones entre resultados del proceso; el código revisado no incluye generación aleatoria y, con las mismas entradas, se espera un resultado determinista. Si se obtienen diferencias entre ejecuciones, conviene comprobar las carpetas de entrada, los metadatos y el entorno antes de atribuirlas al software.
+- El revisor procesa archivos `.jpg` que deben incluir los metadatos EXIF esperados de DJI. Los avisos no cambian el código de salida del script.
+- Los controles GPS requieren EXIF presentes y no sustituyen datos RTK ni una comprobación georreferenciada.
 - No todos los drones o cámaras almacenan los mismos campos EXIF.
+
+## Uso de IA
+
+El código se ha escrito con ayuda de un asistente de IA (Claude) y la documentación de este README se ha ampliado con ayuda de Copilot.
+
+El trabajo humano incluye plantear el problema, elegir los criterios y umbrales, preparar y ejecutar las comprobaciones, y revisar los resultados. Como parte del proceso se han utilizado criterios de Definition of Done, comparaciones con una salida de referencia y pruebas de mutación realizadas a mano para comprobar que los tests detectaban cambios introducidos deliberadamente.
+
+Los tests verificables y el flujo de CI ayudan a comprobar que el código sigue cumpliendo las condiciones descritas. Sin embargo, el uso de IA no convierte los umbrales o resultados experimentales en conclusiones generales: deben seguirse validando con datos nuevos y fotografías reales.
+
+## Prueba de fallo de CI
+
+Se creó la rama `prueba-rojo` con el propósito de comprobar que el flujo de integración continua detectaba cambios defectuosos. Después de realizar esa comprobación se restableció el código válido y se eliminó la rama de prueba.
+
+El flujo de CI ejecuta `python -m pytest -v` con Python 3.12.8 en Ubuntu 24.04 cuando hay push a `main`, pull requests o ejecución manual.
+
+Nota: la existencia de la rama `prueba-rojo` no se puede confirmar a partir del repositorio actual, porque se indica que fue eliminada y no consta entre las ramas disponibles. La prueba de CI se considera parte del procedimiento declarado por el proyecto.
 
 ## Prueba de Precisión
 
